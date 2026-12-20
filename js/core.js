@@ -71,6 +71,10 @@ export function getEntities() {
   return state.entities;
 }
 
+export function getListedEntities() {
+  return getEntities().filter((entity) => entity.listed !== false);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Допуск и тема                                                              */
 /* -------------------------------------------------------------------------- */

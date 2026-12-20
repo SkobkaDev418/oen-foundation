@@ -41,15 +41,18 @@ function renderTranscript(doc, gap) {
 function renderRegistry(doc, gap) {
   if (!Array.isArray(doc.entries) || !doc.entries.length) return "";
   const rows = doc.entries
-    .map(
-      (entry, index) => `
+    .map((entry, index) => {
+      const number = entry.entityId
+        ? `<a class="registry-link" href="entity.html?id=${encodeURIComponent(entry.entityId)}">${escapeHtml(entry.number)}</a>`
+        : escapeHtml(entry.number);
+      return `
         <tr>
-          <td>${escapeHtml(entry.number)}</td>
+          <td>${number}</td>
           <td>${escapeHtml(entry.date)}</td>
           <td>${redactText(entry.title, gap, `${doc.id}:entry:${index}:title`).html}</td>
           <td>${redactText(entry.note, gap, `${doc.id}:entry:${index}:note`).html}</td>
-        </tr>`
-    )
+        </tr>`;
+    })
     .join("");
   return `
     <div class="table-wrap">

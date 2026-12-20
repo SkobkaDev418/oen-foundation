@@ -4,7 +4,7 @@
  * Запуск: npm run validate  (или: node scripts/validate-data.mjs)
  * Зависимостей нет — используется только Node.js.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -151,6 +151,50 @@ if (!Array.isArray(entities) || entities.length === 0) {
     }
     if (!Array.isArray(item.related)) fail(path, 'related должен быть массивом id (может быть пустым)');
     if (typeof item.featured !== 'boolean') fail(path, 'featured должен быть true или false');
+    if (item.listed !== undefined && typeof item.listed !== 'boolean') {
+      fail(path, 'listed должен быть true или false, если указан');
+    }
+    if (item.listed === false) {
+      if (item.featured === true) {
+        warn(path, 'скрытая запись помечена featured: true — на главную она не попадёт, но проверьте задумку');
+      }
+      if (!Array.isArray(item.discovery) || item.discovery.length === 0) {
+        warn(path, 'у скрытой записи нет discovery — её можно найти только по прямой ссылке');
+      }
+    }
+    if (item.discovery !== undefined && !isTextArray(item.discovery)) {
+      fail(path, 'discovery должен быть массивом непустых строк');
+    }
+    if (item.attachments !== undefined) {
+      if (!Array.isArray(item.attachments)) {
+        fail(path, 'attachments должен быть массивом');
+      } else {
+        item.attachments.forEach((attachment, attachmentIndex) => {
+          const ap = `${path} attachments[${attachmentIndex}]`;
+          for (const field of ['type', 'src', 'alt']) {
+            if (!isText(attachment[field])) fail(ap, `${field} должен быть непустой строкой`);
+          }
+          for (const field of ['caption', 'credit']) {
+            if (attachment[field] !== undefined && !isText(attachment[field])) {
+              fail(ap, `${field} должен быть непустой строкой, если указан`);
+            }
+          }
+          if (attachment.access !== undefined && !isAccess(attachment.access)) {
+            fail(ap, 'access должен быть целым числом от 1 до 4');
+          }
+          if (attachment.available !== undefined && typeof attachment.available !== 'boolean') {
+            fail(ap, 'available должен быть true или false');
+          }
+          if (isAccess(item.access) && isAccess(attachment.access) && attachment.access < item.access) {
+            warn(ap, 'доступ фотоматериала ниже доступа самого дела');
+          }
+          if (attachment.available !== false && isText(attachment.src)) {
+            const assetPath = resolve(root, attachment.src);
+            if (!existsSync(assetPath)) fail(ap, `файл не найден: ${attachment.src}`);
+          }
+        });
+      }
+    }
   });
 
   entities.forEach((item) => {
@@ -185,6 +229,13 @@ if (!Array.isArray(docs) || docs.length === 0) {
         doc.entries.forEach((entry, i) => {
           for (const field of ['number', 'date', 'title', 'note']) {
             if (!isText(entry[field])) fail(`${path} entries[${i}]`, `${field} должен быть непустой строкой`);
+          }
+          if (entry.entityId !== undefined) {
+            if (!isText(entry.entityId)) {
+              fail(`${path} entries[${i}]`, 'entityId должен быть непустой строкой');
+            } else if (!entityIds.has(entry.entityId)) {
+              fail(`${path} entries[${i}]`, `entityId ссылается на неизвестное дело «${entry.entityId}»`);
+            }
           }
         });
       }
@@ -221,8 +272,11 @@ if (errors.length) {
   process.exit(1);
 }
 
+const hiddenCount = entities.filter((item) => item.listed === false).length;
 console.log(`Данные корректны:
-  • объектов в реестре: ${entities.length}
+  • объектов в открытом реестре: ${entities.length - hiddenCount}
+  • скрытых записей: ${hiddenCount}
+  • всего объектов: ${entities.length}
   • классов угрозы: ${site.classes.length}
   • уровней допуска: ${site.accessLevels.length}
   • секретных документов: ${docs.length}`);

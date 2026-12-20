@@ -5,7 +5,7 @@
 
 import {
   getSite,
-  getEntities,
+  getListedEntities,
   getClearance,
   setClearance,
   setTheme,
@@ -50,7 +50,7 @@ function footerNavMarkup() {
 
 function renderHeader() {
   const site = getSite();
-  const entities = getEntities();
+  const entities = getListedEntities();
   const page = document.body.dataset.page || "home";
   const activeId = page === "entity" ? "catalog" : page;
   const level = getClearance();
@@ -264,6 +264,13 @@ export function initLayout() {
   const footerHost = document.getElementById("site-footer");
   if (headerHost) headerHost.innerHTML = renderHeader();
   if (footerHost) footerHost.innerHTML = renderFooter();
+
+  if (!document.querySelector(".vhs-overlay")) {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div class="vhs-overlay" aria-hidden="true"><span class="vhs-overlay__tracking"></span></div>'
+    );
+  }
 
   headerElement = document.querySelector(".site-header");
 

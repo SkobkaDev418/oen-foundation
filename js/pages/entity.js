@@ -114,6 +114,65 @@ function renderAddenda(entity, clearance) {
     </section>`;
 }
 
+function renderAttachments(entity, clearance) {
+  const attachments = Array.isArray(entity.attachments) ? entity.attachments : [];
+  if (!attachments.length) return "";
+
+  const clearanceValue = Number(clearance);
+  const items = attachments
+    .map((attachment, index) => {
+      const access = Number(attachment.access ?? entity.access);
+      const allowed = clearanceValue >= access;
+      const available = attachment.available !== false;
+      const src = attachment.src || "";
+      const alt = attachment.alt || `Фотоматериал ${entity.index}`;
+      const caption = attachment.caption || "";
+      const credit = attachment.credit || "";
+      const typeLabel = attachment.type === "photo" ? "Фотофиксация" : "Материал";
+
+      let media;
+      if (!allowed) {
+        media = `
+          <div class="evidence__placeholder evidence__placeholder--locked" role="img" aria-label="Фотоматериал закрыт: требуется допуск ${access}">
+            <span>Доступ ограничен</span>
+            <small>Фотофиксация доступна с допуска ${access}</small>
+          </div>`;
+      } else if (!available || !src) {
+        media = `
+          <div class="evidence__placeholder" role="img" aria-label="Фотоматериал ещё не прикреплён">
+            <span>Материал не прикреплён</span>
+            <small>Место зарезервировано под фотоматериал</small>
+          </div>`;
+      } else {
+        media = `
+          <a class="evidence__link" href="${escapeAttr(src)}" target="_blank" rel="noopener" aria-label="Открыть фотоматериал в полном размере">
+            <img class="evidence__image" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy">
+          </a>`;
+      }
+
+      const figureCaption =
+        allowed && (caption || credit)
+          ? `<figcaption class="evidence__caption">
+              ${caption ? `<span>${escapeHtml(caption)}</span>` : ""}
+              ${credit ? `<small>${escapeHtml(credit)}</small>` : ""}
+            </figcaption>`
+          : "";
+
+      return `
+        <figure class="evidence" id="attachment-${index + 1}">
+          <div class="evidence__bar">
+            <span>${escapeHtml(typeLabel)} · ${escapeHtml(entity.index)}</span>
+            ${renderAccessBadge(access)}
+          </div>
+          <div class="evidence__media">${media}</div>
+          ${figureCaption}
+        </figure>`;
+    })
+    .join("");
+
+  return `<section class="evidence-list" aria-label="Прикреплённые материалы">${items}</section>`;
+}
+
 function renderSections(entity, clearance) {
   const clearanceValue = Number(clearance);
   const baseGap = gapBetween(entity.access, clearanceValue);
@@ -242,6 +301,7 @@ function renderCase(entity, site) {
         <span>${escapeHtml(site.org.name)} · закрытый архив</span>
         <span class="dossier__code">Досье ${escapeHtml(entity.index)}</span>
       </header>
+      ${renderAttachments(entity, clearance)}
       ${renderSections(entity, clearance)}
       <footer class="dossier__foot">
         <span>Архив ${escapeHtml(site.org.name)} · ${escapeHtml(entity.index)}</span>

@@ -45,6 +45,11 @@
   --hero-grid: rgba(237, 230, 214, 0.035);
   --hover-bg: rgba(237, 230, 214, 0.04);
   --noise-opacity: 0.055;
+  --vhs-scan: rgba(0, 0, 0, 0.16);
+  --vhs-band: rgba(237, 230, 214, 0.12);
+  --vhs-vignette: rgba(0, 0, 0, 0.28);
+  --vhs-edge-red: rgba(210, 68, 54, 0.045);
+  --vhs-edge-blue: rgba(136, 164, 184, 0.05);
 
   --container: 1200px;
   --gutter: clamp(1rem, 4vw, 2.5rem);
@@ -85,6 +90,11 @@
   --hero-grid: rgba(31, 29, 24, 0.06);
   --hover-bg: rgba(31, 29, 24, 0.055);
   --noise-opacity: 0.035;
+  --vhs-scan: rgba(31, 29, 24, 0.10);
+  --vhs-band: rgba(255, 255, 255, 0.2);
+  --vhs-vignette: rgba(31, 29, 24, 0.2);
+  --vhs-edge-red: rgba(166, 44, 34, 0.035);
+  --vhs-edge-blue: rgba(84, 121, 160, 0.035);
 
   --shadow-1: 0 12px 28px rgba(45, 34, 18, 0.14);
   --shadow-2: 0 28px 70px rgba(45, 34, 18, 0.2);
@@ -144,6 +154,62 @@ main,
   position: sticky;
   top: 0;
   z-index: 100;
+}
+
+/* --------------------------------------------------------------------------
+   VHS / CRT-слой: сканлайны, бегущая полоса развёртки, виньетка и хроматика
+   -------------------------------------------------------------------------- */
+
+.vhs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  overflow: hidden;
+  pointer-events: none;
+  animation: vhs-flicker 8s steps(1) infinite;
+}
+
+.vhs-overlay::before,
+.vhs-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.vhs-overlay::before {
+  background-image:
+    repeating-linear-gradient(to bottom, var(--vhs-scan) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, var(--vhs-edge-red), transparent 18%, transparent 82%, var(--vhs-edge-blue));
+  opacity: 0.7;
+}
+
+.vhs-overlay::after {
+  background:
+    linear-gradient(180deg, var(--vhs-vignette) 0%, transparent 8%, transparent 92%, var(--vhs-vignette) 100%),
+    radial-gradient(ellipse at center, transparent 55%, var(--vhs-vignette) 100%);
+  opacity: 0.55;
+}
+
+.vhs-overlay__tracking {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 11vh;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--vhs-band) 42%,
+    rgba(255, 255, 255, 0.07) 50%,
+    var(--vhs-band) 58%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  transform: translate3d(0, -22vh, 0);
+  animation: vhs-track 9s linear infinite;
+  will-change: transform;
 }
 
 [hidden] {
@@ -1158,7 +1224,10 @@ select {
   line-height: 0.78;
   letter-spacing: 0.01em;
   color: var(--text);
-  text-shadow: 5px 5px 0 rgba(166, 44, 34, 0.55);
+  text-shadow:
+    5px 5px 0 rgba(166, 44, 34, 0.55),
+    2px 0 0 rgba(136, 164, 184, 0.38),
+    -2px 0 0 rgba(210, 68, 54, 0.25);
 }
 
 .hero__subtitle {
@@ -1881,6 +1950,9 @@ select {
   line-height: 0.86;
   letter-spacing: 0.015em;
   text-transform: uppercase;
+  text-shadow:
+    1.5px 0 0 rgba(136, 164, 184, 0.3),
+    -1.5px 0 0 rgba(210, 68, 54, 0.25);
 }
 
 .page-hero__lead {
@@ -2266,6 +2338,31 @@ select {
 @keyframes map-scan {
   from { transform: translateY(-80px); }
   to { transform: translateY(600px); }
+}
+
+@keyframes vhs-track {
+  0% {
+    transform: translate3d(0, -22vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(0, 115vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes vhs-flicker {
+  0%, 86%, 100% { opacity: 1; }
+  87% { opacity: 0.94; }
+  88% { opacity: 0.98; }
+  89% { opacity: 0.92; }
+  90% { opacity: 0.97; }
 }
 
 /* --------------------------------------------------------------------------

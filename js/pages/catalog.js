@@ -1,6 +1,7 @@
 import {
   getSite,
   getEntities,
+  getListedEntities,
   getClearance,
   getAccessLevel,
   getClass,
@@ -61,11 +62,20 @@ function searchableText(entity) {
   return normalizeSearch(parts.filter(Boolean).join(" "));
 }
 
+function revealsHidden(entity, normalizedQuery) {
+  if (entity.listed !== false) return true;
+  return (entity.discovery || []).some((term) => {
+    const normalizedTerm = normalizeSearch(term);
+    return normalizedTerm && normalizedQuery.includes(normalizedTerm);
+  });
+}
+
 export function init() {
   const site = getSite();
-  const entities = getEntities();
+  const allEntities = getEntities();
+  const listedEntities = getListedEntities();
   const state = readInitialState(site);
-  const counts = classCounts(entities);
+  const counts = classCounts(listedEntities);
 
   const searchInput = document.getElementById("catalog-search");
   const searchClear = document.getElementById("search-clear");
@@ -80,8 +90,8 @@ export function init() {
   const catalogTotal = document.getElementById("catalog-total");
   const clearanceText = document.getElementById("catalog-clearance-text");
 
-  const objectsWord = pluralize(entities.length, OBJECT_FORMS);
-  if (catalogTotal) catalogTotal.textContent = `В реестре ${entities.length} ${objectsWord}`;
+  const objectsWord = pluralize(listedEntities.length, OBJECT_FORMS);
+  if (catalogTotal) catalogTotal.textContent = `В реестре ${listedEntities.length} ${objectsWord}`;
 
   // Фильтр по уровню допуска.
   if (accessFilter) {
@@ -99,7 +109,7 @@ export function init() {
 
   // Чипы классов.
   if (classChips) {
-    const allChip = `<button class="chip" type="button" data-class="all" aria-pressed="false">Все <span class="chip__count">${entities.length}</span></button>`;
+    const allChip = `<button class="chip" type="button" data-class="all" aria-pressed="false">Все <span class="chip__count">${listedEntities.length}</span></button>`;
     const classChipMarkup = sortClasses(site.classes)
       .map((cls) => {
         const count = counts[cls.key] || 0;
@@ -124,8 +134,12 @@ export function init() {
   }
 
   function filteredEntities() {
-    const tokens = normalizeSearch(state.q).split(/\s+/).filter(Boolean);
-    const list = entities.filter((entity) => {
+    const normalizedQuery = normalizeSearch(state.q);
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    const pool = allEntities.filter(
+      (entity) => entity.listed !== false || (tokens.length > 0 && revealsHidden(entity, normalizedQuery))
+    );
+    const list = pool.filter((entity) => {
       if (state.classKey !== "all" && entity.classKey !== state.classKey) return false;
       if (state.access !== "all" && String(entity.access) !== state.access) return false;
       if (!tokens.length) return true;
@@ -175,7 +189,9 @@ export function init() {
     grid.innerHTML = result.map(renderEntityCard).join("");
     if (emptyState) emptyState.hidden = result.length > 0;
     if (resultCount) {
-      resultCount.textContent = `Показано ${result.length} из ${entities.length} ${objectsWord}`;
+      const hiddenCount = result.filter((entity) => entity.listed === false).length;
+      const totalForCount = listedEntities.length + hiddenCount;
+      resultCount.textContent = `Показано ${result.length} из ${totalForCount} ${pluralize(totalForCount, OBJECT_FORMS)}`;
     }
     syncControls();
   }
@@ -184,7 +200,7 @@ export function init() {
     if (!clearanceText) return;
     const level = getClearance();
     const info = getAccessLevel(level);
-    const unavailable = entities.filter((entity) => entity.access > level).length;
+    const unavailable = listedEntities.filter((entity) => entity.access > level).length;
     clearanceText.textContent = `Ваш допуск: ${level} — ${info.label}. ${
       unavailable ? `Досье с цензурой: ${unavailable}.` : "Все досье открыты полностью."
     }`;

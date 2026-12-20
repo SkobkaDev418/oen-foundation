@@ -42,7 +42,8 @@ export function renderEntityCard(entity) {
   const cls = getClass(entity.classKey);
   const locked = getClearance() < entity.access;
   const href = `entity.html?id=${encodeURIComponent(entity.id)}`;
-  const topNote = locked ? "ДОСТУП ОГРАНИЧЕН" : "ДОСЬЕ";
+  const hidden = entity.listed === false;
+  const topNote = hidden ? "ИЗЪЯТАЯ ЗАПИСЬ" : locked ? "ДОСТУП ОГРАНИЧЕН" : "ДОСЬЕ";
 
   return `
     <article class="case-card${locked ? " is-locked" : ""}" data-entity-id="${escapeAttr(entity.id)}" style="--class-color:${escapeAttr(cls.color)}">

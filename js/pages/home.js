@@ -1,9 +1,9 @@
-import { getSite, getEntities, formatCount, sortEntitiesByIndex } from "../core.js";
+import { getSite, getListedEntities, formatCount, sortEntitiesByIndex } from "../core.js";
 import { renderClassList, renderEntityCard } from "../components.js";
 
 export function init() {
   const site = getSite();
-  const entities = getEntities();
+  const entities = getListedEntities();
 
   const setText = (id, value) => {
     const element = document.getElementById(id);

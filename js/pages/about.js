@@ -1,9 +1,9 @@
-import { getSite, getEntities, escapeHtml } from "../core.js";
+import { getSite, getListedEntities, escapeHtml } from "../core.js";
 import { renderClassList } from "../components.js";
 
 export function init() {
   const site = getSite();
-  const entities = getEntities();
+  const entities = getListedEntities();
   const { org } = site;
 
   const setText = (id, value) => {

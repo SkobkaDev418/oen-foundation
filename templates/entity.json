@@ -1,9 +1,10 @@
 {
-  "id": "oak-005",
-  "index": "OAK-005",
+  "id": "oak-010",
+  "index": "OAK-010",
   "title": "Название объекта",
   "classKey": "perimeter",
   "access": 1,
+  "listed": true,
   "status": "Контур замкнут",
   "discovered": "01 января 2026",
   "location": "Ольховск, адрес или описание места",
@@ -40,6 +41,7 @@
       ]
     }
   ],
+  "attachments": [],
   "related": [],
   "featured": false
 }
