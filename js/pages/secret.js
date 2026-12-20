@@ -4,9 +4,9 @@ import {
   getAccessLevel,
   loadDocs,
   escapeHtml,
-  escapeAttr,
 } from "../core.js";
-import { renderAccessBadge, lockIcon } from "../components.js";
+import { renderAccessBadge } from "../components.js";
+import { redactText, gapBetween, levelGapWord } from "../redact.js";
 
 function breadcrumbs() {
   return `
@@ -17,36 +17,15 @@ function breadcrumbs() {
     </nav>`;
 }
 
-function renderGate(site) {
-  const level = getClearance();
-  const current = getAccessLevel(level);
-  const demoCode = site.demo?.accessCode || "KONTUR-0";
-  return `
-    ${breadcrumbs()}
-    <div class="sealed-panel">
-      <span class="stamp sealed-panel__stamp">ДОСТУП ОГРАНИЧЕН</span>
-      <p class="section-kicker">Архив 0</p>
-      <h1>Материалы не для общего реестра</h1>
-      <p>Служебные записки, стенограммы и протоколы, которые не выдаются вместе с досье. Для просмотра требуется допуск не ниже 2 — Служебный.</p>
-      <p>Коды допуска выдаются сотрудникам Фонда. Если у вас его нет, загляните в открытую часть реестра: некоторые ответы уже там.</p>
-      <div class="hero__actions">
-        <button class="btn btn--primary" type="button" data-open-access>Ввести код допуска</button>
-        <a class="text-link" href="catalog.html">В реестр</a>
-      </div>
-      <p class="demo-hint">Демо-режим: код <button type="button" class="code-button" data-prefill-code="${escapeAttr(demoCode)}">${escapeHtml(demoCode)}</button> открывает полный доступ ко всем документам.</p>
-      <p class="case-lock__clearance">Текущий допуск: ${current.level} — ${escapeHtml(current.label)}. Требуется допуск не ниже 2.</p>
-    </div>`;
-}
-
-function renderTranscript(doc) {
+function renderTranscript(doc, gap) {
   if (!Array.isArray(doc.lines) || !doc.lines.length) return "";
   const rows = doc.lines
     .map(
-      (line) => `
+      (line, index) => `
         <tr>
           <td>${escapeHtml(line.time)}</td>
           <td class="speaker">${escapeHtml(line.speaker)}</td>
-          <td>${escapeHtml(line.text)}</td>
+          <td>${redactText(line.text, gap, `${doc.id}:line:${index}:text`).html}</td>
         </tr>`
     )
     .join("");
@@ -59,16 +38,16 @@ function renderTranscript(doc) {
     </div>`;
 }
 
-function renderRegistry(doc) {
+function renderRegistry(doc, gap) {
   if (!Array.isArray(doc.entries) || !doc.entries.length) return "";
   const rows = doc.entries
     .map(
-      (entry) => `
+      (entry, index) => `
         <tr>
           <td>${escapeHtml(entry.number)}</td>
           <td>${escapeHtml(entry.date)}</td>
-          <td>${escapeHtml(entry.title)}</td>
-          <td>${escapeHtml(entry.note)}</td>
+          <td>${redactText(entry.title, gap, `${doc.id}:entry:${index}:title`).html}</td>
+          <td>${redactText(entry.note, gap, `${doc.id}:entry:${index}:note`).html}</td>
         </tr>`
     )
     .join("");
@@ -81,23 +60,41 @@ function renderRegistry(doc) {
     </div>`;
 }
 
-function renderDoc(doc, index) {
-  const body = (doc.body || []).map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("");
+function renderDoc(doc, index, clearance) {
+  const gap = gapBetween(doc.access, clearance);
+  const body = (doc.body || [])
+    .map(
+      (paragraph, paragraphIndex) =>
+        `<p>${redactText(paragraph, gap, `${doc.id}:body:${paragraphIndex}`).html}</p>`
+    )
+    .join("");
   const list = Array.isArray(doc.list)
-    ? `<ul class="secret-doc__list">${doc.list.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`
+    ? `<ul class="secret-doc__list">${doc.list
+        .map(
+          (item, itemIndex) =>
+            `<li>${redactText(item, gap, `${doc.id}:list:${itemIndex}`).html}</li>`
+        )
+        .join("")}</ul>`
     : "";
-  const note = doc.note ? `<p class="secret-doc__note">${escapeHtml(doc.note)}</p>` : "";
+  const note = doc.note
+    ? `<p class="secret-doc__note">${redactText(doc.note, gap, `${doc.id}:note`).html}</p>`
+    : "";
   const signature = doc.signature
     ? `<p class="secret-doc__signature">${escapeHtml(doc.signature)}</p>`
     : "";
+  const redactionNote =
+    gap > 0
+      ? `<p class="redaction-note">Цензура: документ выше вашего допуска на ${levelGapWord(gap)}. Часть слов заменена блоками █.</p>`
+      : "";
 
   return `
-    <details class="secret-doc"${index === 0 ? " open" : ""}>
+    <details class="secret-doc${gap > 0 ? " secret-doc--redacted" : ""}"${index === 0 ? " open" : ""}>
       <summary class="secret-doc__summary">
         <span class="secret-doc__docnum">${escapeHtml(doc.docNumber)}</span>
         <span class="secret-doc__title">${escapeHtml(doc.title)}</span>
         <span class="secret-doc__date">${escapeHtml(doc.date)}</span>
         ${renderAccessBadge(doc.access)}
+        ${gap > 0 ? '<span class="redaction-pill">с цензурой</span>' : ""}
       </summary>
       <div class="secret-doc__paper">
         <div class="secret-doc__paperhead">
@@ -107,46 +104,27 @@ function renderDoc(doc, index) {
           </div>
           <span class="stamp secret-doc__stamp">${escapeHtml(doc.stamp)}</span>
         </div>
+        ${redactionNote}
         <div class="secret-doc__body">${body}</div>
         ${list}
-        ${renderTranscript(doc)}
-        ${renderRegistry(doc)}
+        ${renderTranscript(doc, gap)}
+        ${renderRegistry(doc, gap)}
         ${note}
         ${signature}
       </div>
     </details>`;
 }
 
-function renderLocked(docs, clearance, site) {
-  if (!docs.length) return "";
-  const byLevel = new Map();
-  for (const doc of docs) {
-    byLevel.set(doc.access, (byLevel.get(doc.access) || 0) + 1);
-  }
-  const levels = [...byLevel.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([level, count]) => {
-      const info = getAccessLevel(level);
-      return `
-        <div class="secret-sealed__level">
-          <span>Документов уровня ${level}: ${count}</span>
-          <span>Требуется допуск ${level} — ${escapeHtml(info.label)}</span>
-        </div>`;
-    })
-    .join("");
-
+function renderRedactionBanner(redactedCount) {
+  if (redactedCount <= 0) return "";
   return `
-    <div class="secret-sealed">
-      <div class="secret-sealed__head">
-        <div class="secret-sealed__title">${lockIcon(18)} Закрытые материалы</div>
-        <span class="secret-sealed__meta">${docs.length} док.</span>
+    <div class="redaction-banner" role="note">
+      <span class="redaction-banner__symbol" aria-hidden="true">█</span>
+      <div class="redaction-banner__body">
+        <strong>Часть документов выше вашего допуска.</strong>
+        <span>Их текст отображён с цензурой: некоторые слова заменены блоками █. Чем больше разрыв уровней, тем плотнее цензура.</span>
       </div>
-      <p>Эти документы откроются после ввода кода более высокого допуска. Их названия не отображаются до получения доступа.</p>
-      <div class="secret-sealed__levels">${levels}</div>
-      <div>
-        <button class="btn btn--small btn--ghost" type="button" data-open-access>Повысить допуск</button>
-      </div>
-      <p>Текущий допуск: ${clearance} — ${escapeHtml(getAccessLevel(clearance).label)}.</p>
+      <button class="text-link" type="button" data-open-access>Повысить допуск <span aria-hidden="true">→</span></button>
     </div>`;
 }
 
@@ -156,22 +134,17 @@ export async function init() {
 
   const site = getSite();
   const clearance = getClearance();
-
-  if (clearance < 2) {
-    root.innerHTML = renderGate(site);
-    return;
-  }
-
+  const current = getAccessLevel(clearance);
   const docs = await loadDocs();
+
   if (!Array.isArray(docs) || docs.length === 0) {
     root.innerHTML = `${breadcrumbs()}<p class="notice">Архив 0 пуст. Документы ещё не добавлены.</p>`;
     return;
   }
 
-  const current = getAccessLevel(clearance);
   const sortedDocs = [...docs].sort((a, b) => b.access - a.access);
-  const unlocked = sortedDocs.filter((doc) => doc.access <= clearance);
-  const locked = sortedDocs.filter((doc) => doc.access > clearance);
+  const fullDocs = sortedDocs.filter((doc) => doc.access <= clearance).length;
+  const redactedDocs = sortedDocs.length - fullDocs;
 
   const header = `
     ${breadcrumbs()}
@@ -181,23 +154,21 @@ export async function init() {
       <p class="secret-hero__lead">Документы, которые не выдаются вместе с досье: служебные записки, протоколы и стенограммы. Не пересказывать. Не копировать. Не читать вслух.</p>
       <div class="secret-toolbar">
         <span class="clearance-pill">Допуск ${clearance} · ${escapeHtml(current.label)}</span>
-        <span class="secret-toolbar__meta">Открыто ${unlocked.length} из ${docs.length} документов</span>
+        <span class="secret-toolbar__meta">Без цензуры: ${fullDocs} из ${sortedDocs.length}${redactedDocs ? ` · с цензурой: ${redactedDocs}` : ""}</span>
         <button class="text-link" type="button" data-reset-clearance>Завершить сеанс</button>
       </div>
     </section>`;
 
-  const list = unlocked.length
-    ? unlocked.map((doc, index) => renderDoc(doc, index)).join("")
-    : '<p class="notice">На этом уровне допуска документов нет.</p>';
+  const list = sortedDocs.map((doc, index) => renderDoc(doc, index, clearance)).join("");
 
   root.innerHTML = `
     ${header}
+    ${renderRedactionBanner(redactedDocs)}
     <section aria-label="Документы архива">
       <div class="secret-list-head">
         <h2>Документы</h2>
         <p>Архив 0 · ${escapeHtml(site.org.name)}</p>
       </div>
       ${list}
-      ${renderLocked(locked, clearance, site)}
     </section>`;
 }

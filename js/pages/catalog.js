@@ -186,7 +186,7 @@ export function init() {
     const info = getAccessLevel(level);
     const unavailable = entities.filter((entity) => entity.access > level).length;
     clearanceText.textContent = `Ваш допуск: ${level} — ${info.label}. ${
-      unavailable ? `Недоступно объектов: ${unavailable}.` : "Доступны все досье."
+      unavailable ? `Досье с цензурой: ${unavailable}.` : "Все досье открыты полностью."
     }`;
   }
 

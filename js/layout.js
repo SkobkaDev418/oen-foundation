@@ -145,7 +145,7 @@ function renderDialog() {
         <button class="access-dialog__close" type="button" data-dialog-close aria-label="Закрыть окно">×</button>
         <p class="section-kicker">Проверка допуска</p>
         <h2 id="access-dialog-title">Служебный код</h2>
-        <p class="access-dialog__lead">Введите код допуска. Он указан в служебной документации; для демонстрации используйте код ниже.</p>
+        <p class="access-dialog__lead">Введите код допуска. Он указан в служебной документации; для демонстрации используйте код ниже. Чем выше допуск, тем меньше слов скрыто блоками █.</p>
         <form id="access-form" novalidate>
           <div class="field">
             <label class="field__label" for="access-code">Код допуска</label>

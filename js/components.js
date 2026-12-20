@@ -54,14 +54,14 @@ export function renderEntityCard(entity) {
         <div class="case-card__badges">
           ${renderClassBadge(entity)}
           ${renderAccessBadge(entity.access)}
-          ${locked ? '<span class="lock-flag">закрыто</span>' : ""}
+          ${locked ? '<span class="lock-flag">с цензурой</span>' : ""}
         </div>
         <h3 class="case-card__title"><a href="${href}">${escapeHtml(entity.title)}</a></h3>
         <p class="case-card__summary">${escapeHtml(entity.summary)}</p>
         ${renderTagList(entity.tags)}
         <div class="case-card__foot">
           <span class="case-card__status">${escapeHtml(entity.status)}</span>
-          <a class="text-link case-card__link" href="${href}">${locked ? "Открыть обложку" : "Открыть досье"} <span aria-hidden="true">→</span></a>
+          <a class="text-link case-card__link" href="${href}">Открыть досье <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </article>`;

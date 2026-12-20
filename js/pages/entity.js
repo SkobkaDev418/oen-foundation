@@ -13,8 +13,8 @@ import {
   renderAccessBadge,
   renderClassBadge,
   renderTagList,
-  lockIcon,
 } from "../components.js";
+import { redactText, gapBetween, levelGapWord } from "../redact.js";
 
 function breadcrumbs(entity) {
   const current = entity
@@ -28,11 +28,6 @@ function breadcrumbs(entity) {
       <span aria-hidden="true">/</span>
       ${current}
     </nav>`;
-}
-
-function accessLabel(level) {
-  const info = getAccessLevel(level);
-  return `допуск ${info.level} — ${info.label}`;
 }
 
 function renderNotFound() {
@@ -51,25 +46,21 @@ function renderNotFound() {
     </div>`;
 }
 
-function renderLocked(entity) {
-  const required = getAccessLevel(entity.access);
-  const current = getAccessLevel(getClearance());
+function renderRedactionBanner(gap) {
+  if (gap <= 0) return "";
   return `
-    <div class="case-lock">
-      <span class="stamp case-lock__stamp">ДОСТУП ОГРАНИЧЕН</span>
-      <div class="case-lock__icon">${lockIcon(28)}</div>
-      <h2>Материалы объекта закрыты</h2>
-      <p>Для ознакомления с описанием, условиями содержания и протоколами инцидентов требуется ${accessLabel(entity.access)}.</p>
-      <p>Базовая часть досье открыта. Полный текст доступен сотрудникам Фонда с соответствующим кодом.</p>
-      <div class="case-lock__actions">
-        <button class="btn btn--primary" type="button" data-open-access>Ввести код допуска</button>
-        <a class="text-link" href="secret.html">Архив 0</a>
+    <div class="redaction-banner" role="note">
+      <span class="redaction-banner__symbol" aria-hidden="true">█</span>
+      <div class="redaction-banner__body">
+        <strong>Документ выше вашего допуска на ${levelGapWord(gap)}.</strong>
+        <span>Часть слов заменена блоками █. Остальной текст остаётся читаемым; чем больше разрыв, тем плотнее цензура.</span>
       </div>
-      <p class="case-lock__clearance">Ваш допуск: ${current.level} — ${escapeHtml(current.label)}. Требуется: ${required.level} — ${escapeHtml(required.label)}.</p>
+      <button class="text-link" type="button" data-open-access>Повысить допуск <span aria-hidden="true">→</span></button>
     </div>`;
 }
 
-function renderIncident(incident) {
+function renderIncident(incident, gap, seedPrefix) {
+  const rt = (text, field) => redactText(text, gap, `${seedPrefix}:${field}`).html;
   return `
     <article class="incident">
       <div class="incident__meta">
@@ -77,48 +68,41 @@ function renderIncident(incident) {
         <time>${escapeHtml(incident.date)}</time>
       </div>
       <h3 class="incident__title">${escapeHtml(incident.title)}</h3>
-      <p>${escapeHtml(incident.text)}</p>
+      <p>${rt(incident.text, "text")}</p>
       <div class="incident__protocol">
         <strong>Протокол</strong>
-        ${escapeHtml(incident.protocol)}
+        ${rt(incident.protocol, "protocol")}
       </div>
-      <p class="incident__result"><strong>Итог:</strong> ${escapeHtml(incident.result)}</p>
+      <p class="incident__result"><strong>Итог:</strong> ${rt(incident.result, "result")}</p>
     </article>`;
 }
 
-function renderAddenda(entity) {
-  const clearance = getClearance();
+function renderAddenda(entity, clearance) {
   const addenda = entity.addenda || [];
   if (!addenda.length) return "";
+  const clearanceValue = Number(clearance);
 
   const items = addenda
-    .map((addendum) => {
-      const allowed = clearance >= addendum.access;
-      if (allowed) {
-        const paragraphs = (addendum.text || [])
-          .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
-          .join("");
-        return `
-          <article class="addendum">
-            <div class="addendum__head">
-              <h3 class="addendum__title">${escapeHtml(addendum.title)}</h3>
-              ${renderAccessBadge(addendum.access)}
-            </div>
-            <div class="addendum__body">${paragraphs}</div>
-          </article>`;
-      }
-      const required = getAccessLevel(addendum.access);
+    .map((addendum, index) => {
+      const gap = gapBetween(addendum.access, clearanceValue);
+      const paragraphs = (addendum.text || [])
+        .map(
+          (paragraph, paragraphIndex) =>
+            `<p>${redactText(paragraph, gap, `${entity.id}:addendum:${index}:${paragraphIndex}`).html}</p>`
+        )
+        .join("");
+      const note =
+        gap > 0
+          ? `<p class="redaction-note">Цензура: документ выше вашего допуска на ${levelGapWord(gap)}.</p>`
+          : "";
       return `
-        <article class="addendum addendum--locked">
+        <article class="addendum${gap > 0 ? " addendum--redacted" : ""}">
           <div class="addendum__head">
             <h3 class="addendum__title">${escapeHtml(addendum.title)}</h3>
             ${renderAccessBadge(addendum.access)}
           </div>
-          <p>
-            <span class="addendum__lock-icon">${lockIcon(16)}</span>
-            <strong>Требуется допуск ${required.level} — ${escapeHtml(required.label)}.</strong>
-            Материал появится после повышения допуска.
-          </p>
+          ${note}
+          <div class="addendum__body">${paragraphs}</div>
         </article>`;
     })
     .join("");
@@ -130,17 +114,24 @@ function renderAddenda(entity) {
     </section>`;
 }
 
-function renderSections(entity) {
+function renderSections(entity, clearance) {
+  const clearanceValue = Number(clearance);
+  const baseGap = gapBetween(entity.access, clearanceValue);
   const description = (entity.description || [])
     .map(
       (paragraph, index) =>
-        `<p${index === 0 ? ' class="dossier__lead"' : ""}>${escapeHtml(paragraph)}</p>`
+        `<p${index === 0 ? ' class="dossier__lead"' : ""}>${redactText(paragraph, baseGap, `${entity.id}:description:${index}`).html}</p>`
     )
     .join("");
   const containment = (entity.containment || [])
-    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .map(
+      (item, index) =>
+        `<li><span class="protocol-list__text">${redactText(item, baseGap, `${entity.id}:containment:${index}`).html}</span></li>`
+    )
     .join("");
-  const incidents = (entity.incidents || []).map(renderIncident).join("");
+  const incidents = (entity.incidents || [])
+    .map((incident, index) => renderIncident(incident, baseGap, `${entity.id}:incident:${index}`))
+    .join("");
 
   return `
     <section class="dossier__section">
@@ -155,7 +146,7 @@ function renderSections(entity) {
       <h2 class="dossier__heading"><span class="dossier__num">03</span>Протоколы инцидентов</h2>
       ${incidents}
     </section>
-    ${renderAddenda(entity)}`;
+    ${renderAddenda(entity, clearanceValue)}`;
 }
 
 function renderAside(entity, site) {
@@ -217,7 +208,7 @@ function renderAside(entity, site) {
 
 function renderCase(entity, site) {
   const clearance = getClearance();
-  const allowed = clearance >= entity.access;
+  const gap = gapBetween(entity.access, clearance);
   const cls = getClass(entity.classKey);
   const classVar = `--class-color:${escapeAttr(cls.color)}`;
   const caseHero = `
@@ -245,24 +236,25 @@ function renderCase(entity, site) {
       <div class="case-meta__wide"><dt>Легенда прикрытия</dt><dd>${escapeHtml(entity.coverStory)}</dd></div>
     </dl>`;
 
-  if (!allowed) {
-    return caseHero + meta + renderLocked(entity);
-  }
-
   const dossier = `
     <article class="dossier" style="${classVar}">
       <header class="dossier__head">
         <span>${escapeHtml(site.org.name)} · закрытый архив</span>
         <span class="dossier__code">Досье ${escapeHtml(entity.index)}</span>
       </header>
-      ${renderSections(entity)}
+      ${renderSections(entity, clearance)}
       <footer class="dossier__foot">
         <span>Архив ${escapeHtml(site.org.name)} · ${escapeHtml(entity.index)}</span>
         <span>Копирование без допуска запрещено</span>
       </footer>
     </article>`;
 
-  return caseHero + meta + `<div class="case-layout">${dossier}${renderAside(entity, site)}</div>`;
+  return (
+    caseHero +
+    meta +
+    renderRedactionBanner(gap) +
+    `<div class="case-layout">${dossier}${renderAside(entity, site)}</div>`
+  );
 }
 
 export async function init() {
