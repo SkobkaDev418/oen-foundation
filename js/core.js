@@ -1,0 +1,275 @@
+/**
+ * OAK Foundation — общее ядро.
+ * Здесь только данные, доступы и небольшие утилиты; никакой вёрстки.
+ */
+
+const CLEARANCE_KEY = "oak-clearance";
+const THEME_KEY = "oak-theme";
+
+const state = {
+  site: null,
+  entities: null,
+  docs: null,
+  sitePromise: null,
+  entitiesPromise: null,
+  docsPromise: null,
+};
+
+async function fetchJson(path) {
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Не удалось загрузить ${path}: HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+export async function loadSite() {
+  if (state.site) return state.site;
+  if (!state.sitePromise) {
+    state.sitePromise = fetchJson("data/site.json").then((data) => {
+      state.site = data;
+      return data;
+    });
+  }
+  return state.sitePromise;
+}
+
+export async function loadEntities() {
+  if (state.entities) return state.entities;
+  if (!state.entitiesPromise) {
+    state.entitiesPromise = fetchJson("data/entities.json").then((data) => {
+      state.entities = Array.isArray(data) ? data : [];
+      return state.entities;
+    });
+  }
+  return state.entitiesPromise;
+}
+
+export async function loadDocs() {
+  if (state.docs) return state.docs;
+  if (!state.docsPromise) {
+    state.docsPromise = fetchJson("data/secret-documents.json").then((data) => {
+      state.docs = Array.isArray(data) ? data : [];
+      return state.docs;
+    });
+  }
+  return state.docsPromise;
+}
+
+export async function loadCore() {
+  const [site, entities] = await Promise.all([loadSite(), loadEntities()]);
+  return { site, entities };
+}
+
+export function getSite() {
+  if (!state.site) throw new Error("Данные сайта ещё не загружены");
+  return state.site;
+}
+
+export function getEntities() {
+  if (!state.entities) throw new Error("Реестр дел ещё не загружен");
+  return state.entities;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Допуск и тема                                                              */
+/* -------------------------------------------------------------------------- */
+
+function readStorage(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    /* Приватный режим или запрет хранилища: просто не сохраняем. */
+  }
+}
+
+export function getClearance() {
+  const raw = Number(readStorage(CLEARANCE_KEY));
+  return Number.isInteger(raw) && raw >= 1 && raw <= 4 ? raw : 1;
+}
+
+export function setClearance(level) {
+  const normalized = Number(level);
+  if (!Number.isInteger(normalized) || normalized < 1 || normalized > 4) return;
+  writeStorage(CLEARANCE_KEY, normalized);
+}
+
+export function getTheme() {
+  const saved = readStorage(THEME_KEY);
+  if (saved === "light" || saved === "dark") return saved;
+  return "dark";
+}
+
+export function setTheme(theme) {
+  writeStorage(THEME_KEY, theme === "light" ? "light" : "dark");
+}
+
+const HOMOGLYPHS = {
+  А: "A",
+  В: "B",
+  Е: "E",
+  Ё: "E",
+  К: "K",
+  М: "M",
+  Н: "H",
+  О: "O",
+  Р: "P",
+  С: "C",
+  Т: "T",
+  У: "U",
+  Х: "X",
+};
+
+/**
+ * Приводит код к единому виду: верхний регистр, латинские двойники
+ * кириллических букв, без пробелов и разделителей.
+ * Так «OAK-2», «oak 2» и «оак-2» дают один и тот же код.
+ */
+export function normalizeCode(value) {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .split("")
+    .map((char) => HOMOGLYPHS[char] ?? char)
+    .join("")
+    .replace(/[\s\-_—–./\\]+/g, "");
+}
+
+export function findAccessByCode(value) {
+  const normalized = normalizeCode(value);
+  if (!normalized) return null;
+  return (
+    getSite().accessLevels.find(
+      (item) => item.code && normalizeCode(item.code) === normalized
+    ) || null
+  );
+}
+
+export function getAccessLevel(level) {
+  const numeric = Number(level);
+  return (
+    getSite().accessLevels.find((item) => Number(item.level) === numeric) || {
+      level: numeric,
+      label: "",
+      description: "",
+    }
+  );
+}
+
+export function accessSummary(level) {
+  const item = getAccessLevel(level);
+  return `Допуск ${item.level}${item.label ? ` — ${item.label}` : ""}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Классы и порядок дел                                                       */
+/* -------------------------------------------------------------------------- */
+
+export function sortClasses(classes = getSite().classes) {
+  return [...classes].sort((a, b) => Number(a.order) - Number(b.order));
+}
+
+export function getClass(key) {
+  return (
+    getSite().classes.find((item) => item.key === key) || {
+      key,
+      name: "Без класса",
+      nameEn: "Unclassified",
+      order: 99,
+      color: "#b63328",
+      description: "Класс не указан.",
+    }
+  );
+}
+
+export function entityOrder(entity) {
+  const match = String(entity.index || "").match(/(\d+)\s*$/);
+  return match ? Number(match[1]) : 0;
+}
+
+export function sortEntitiesByIndex(entities = getEntities()) {
+  return [...entities].sort((a, b) => entityOrder(a) - entityOrder(b));
+}
+
+export function classCounts(entities = getEntities()) {
+  const counts = {};
+  for (const entity of entities) {
+    counts[entity.classKey] = (counts[entity.classKey] || 0) + 1;
+  }
+  return counts;
+}
+
+export function relatedEntities(entity) {
+  const ids = new Set(entity.related || []);
+  return getEntities().filter((item) => ids.has(item.id));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Утилиты                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      case "'":
+        return "&#39;";
+      default:
+        return char;
+    }
+  });
+}
+
+export const escapeAttr = escapeHtml;
+
+export function pluralize(count, forms) {
+  const abs = Math.abs(Number(count)) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return forms[2];
+  if (last > 1 && last < 5) return forms[1];
+  if (last === 1) return forms[0];
+  return forms[2];
+}
+
+export function countLabel(count, forms = ["дело", "дела", "дел"]) {
+  return `${count} ${pluralize(count, forms)}`;
+}
+
+export function formatCount(value) {
+  const number = Number(value) || 0;
+  return number < 10 ? `0${number}` : String(number);
+}
+
+export function formatToday() {
+  try {
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date());
+  } catch {
+    return "";
+  }
+}
+
+export function normalizeSearch(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .trim();
+}

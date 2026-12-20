@@ -1,0 +1,11 @@
+{
+  "name": "oak-foundation-archive",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OAK Foundation — закрытый архив объектов, досье и материалов в духе SCP Foundation.",
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate-data.mjs",
+    "serve": "python3 -m http.server 4173 --bind 127.0.0.1"
+  }
+}
