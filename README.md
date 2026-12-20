@@ -171,6 +171,15 @@ nginx -t && systemctl reload nginx
 
 Существующие конфигурации Nginx не изменялись: добавлен только отдельный виртуальный хост на отдельном порту. `robots.txt` и заголовок `X-Robots-Tag` закрывают сайт от индексации.
 
+## Публикация
+
+- **GitHub:** <https://github.com/SkobkaDev418/oak-foundation>
+- **SSH-remote:** `git@github.com:SkobkaDev418/oak-foundation.git`
+- **Ветка:** `main`
+- **Релиз:** `v1.0.0`
+
+Локальный Git настроен на отдельный SSH-ключ проекта (лежит вне репозитория, в игнорируемой папке `.ssh/`). Публикация и обновления выполняются обычными `git push`; для новых веток и тегов достаточно `git push origin <ветка|тег>`.
+
 ## Источники и лицензии
 
 - Шрифты **Russo One**, **PT Sans**, **PT Sans Narrow**, **PT Mono** распространяются по лицензии SIL Open Font License и лежат локально в `assets/fonts/`.
