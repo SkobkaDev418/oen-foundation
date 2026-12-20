@@ -205,11 +205,13 @@ HTML-карточки и страницы генерируются из JSON а�
 ```bash
 # локально, из корня проекта
 tar -czf - index.html catalog.html entity.html secret.html about.html 404.html robots.txt css js data assets \
-  | ssh root@server.local 'tar -xzf - -C /var/www/oak-foundation --no-same-owner --no-same-permissions'
+  | ssh root@server.local 'tar -xzf - -C /var/www/oak-foundation --no-same-owner --no-same-permissions && chmod -R u=rwX,go=rX /var/www/oak-foundation'
 
 # на сервере
 nginx -t && systemctl reload nginx
 ```
+
+`chmod` после распаковки обязателен: статические файлы должны быть доступны Nginx на чтение, иначе сайт вернёт `403 Forbidden`.
 
 Существующие конфигурации Nginx не изменялись: добавлен только отдельный виртуальный хост на отдельном порту. `robots.txt` и заголовок `X-Robots-Tag` закрывают сайт от индексации.
 
