@@ -149,9 +149,27 @@ HTML-карточки и страницы генерируются из JSON а�
 
 ## Развёртывание
 
-Сайт полностью статический: достаточно раздать корень проекта через Nginx (или любой другой веб-сервер) и настроить fallback на `404.html`.
+Сайт развёрнут на `server.local` (Armbian 26.2.1 / Debian 13, Nginx 1.26.3):
 
-Информация о конкретном стенде (адрес, порт, путь к конфигу Nginx) добавляется после развёртывания.
+- **URL:** <http://server.local:1981/>
+- **Резерв по IP:** <http://192.168.1.15:1981/>
+- **Корень сайта:** `/var/www/oak-foundation`
+- **Конфиг Nginx:** `/etc/nginx/sites-available/oak-foundation`
+- **Симлинк:** `/etc/nginx/sites-enabled/oak-foundation`
+- **Порт 1981** выбран как свободный (год основания OAK Foundation); занятые порты `80`, `228` и `6767` не затрагивались.
+
+Сайт полностью статический. Обновление файлов:
+
+```bash
+# локально, из корня проекта
+tar -czf - index.html catalog.html entity.html secret.html about.html 404.html robots.txt css js data assets \
+  | ssh root@server.local 'tar -xzf - -C /var/www/oak-foundation --no-same-owner --no-same-permissions'
+
+# на сервере
+nginx -t && systemctl reload nginx
+```
+
+Существующие конфигурации Nginx не изменялись: добавлен только отдельный виртуальный хост на отдельном порту. `robots.txt` и заголовок `X-Robots-Tag` закрывают сайт от индексации.
 
 ## Источники и лицензии
 
