@@ -20,6 +20,7 @@ use tiny_http::{Header, Request, Response, Server, StatusCode};
 const SESSION_COOKIE: &str = "oen_session";
 const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 const MAX_BODY_BYTES: usize = 512 * 1024;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
 type HttpResponse = Response<Cursor<Vec<u8>>>;
 type ApiResult = Result<HttpResponse, (u16, String)>;
@@ -33,6 +34,8 @@ struct Config {
     base_entities_path: PathBuf,
     site_path: PathBuf,
     public_articles_path: PathBuf,
+    base_overrides_path: PathBuf,
+    uploads_dir: PathBuf,
     static_root: PathBuf,
     serve_static: bool,
     admin_setup_token: Option<String>,
@@ -76,6 +79,13 @@ impl Config {
             env::var("OEN_PUBLIC_ARTICLES_PATH")
                 .unwrap_or_else(|_| "/var/lib/oen/user-articles.json".to_string()),
         );
+        let base_overrides_path = PathBuf::from(
+            env::var("OEN_BASE_OVERRIDES_PATH")
+                .unwrap_or_else(|_| "/var/lib/oen/base-overrides.json".to_string()),
+        );
+        let uploads_dir = PathBuf::from(
+            env::var("OEN_UPLOADS_DIR").unwrap_or_else(|_| "/var/lib/oen/uploads".to_string()),
+        );
         let serve_static = env::var("OEN_SERVE_STATIC")
             .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes"))
             .unwrap_or(false);
@@ -90,6 +100,8 @@ impl Config {
             base_entities_path,
             site_path,
             public_articles_path,
+            base_overrides_path,
+            uploads_dir,
             static_root,
             serve_static,
             admin_setup_token,
@@ -101,6 +113,7 @@ struct State {
     config: Config,
     conn: Connection,
     base_numbers: HashSet<u32>,
+    base_articles: HashMap<String, Value>,
     allowed_classes: HashSet<String>,
 }
 
@@ -178,6 +191,47 @@ fn default_status() -> String {
     "Активен".to_string()
 }
 
+fn default_attachment_type() -> String {
+    "photo".to_string()
+}
+
+fn default_available() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Attachment {
+    #[serde(rename = "type", default = "default_attachment_type")]
+    kind: String,
+    #[serde(default)]
+    src: String,
+    #[serde(default)]
+    alt: String,
+    #[serde(default)]
+    caption: String,
+    #[serde(default)]
+    credit: String,
+    #[serde(default = "default_access")]
+    access: u8,
+    #[serde(default = "default_available")]
+    available: bool,
+}
+
+impl Default for Attachment {
+    fn default() -> Self {
+        Self {
+            kind: default_attachment_type(),
+            src: String::new(),
+            alt: String::new(),
+            caption: String::new(),
+            credit: String::new(),
+            access: default_access(),
+            available: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ArticleContent {
@@ -209,6 +263,8 @@ struct ArticleContent {
     incidents: Vec<Incident>,
     #[serde(default)]
     addenda: Vec<Addendum>,
+    #[serde(default)]
+    attachments: Vec<Attachment>,
 }
 
 impl Default for ArticleContent {
@@ -228,6 +284,7 @@ impl Default for ArticleContent {
             containment: Vec::new(),
             incidents: Vec::new(),
             addenda: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -250,7 +307,6 @@ struct PublicArticle {
     author: String,
     #[serde(flatten)]
     content: ArticleContent,
-    attachments: Vec<Value>,
     related: Vec<Value>,
 }
 
@@ -297,6 +353,27 @@ struct RejectPayload {
     reason: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EditPayload {
+    #[serde(default)]
+    target_id: String,
+    #[serde(flatten)]
+    content: ArticleContent,
+}
+
+#[derive(Clone, Debug)]
+struct EditRecord {
+    id: i64,
+    target_id: String,
+    author_id: i64,
+    content: String,
+    status: String,
+    created_at: String,
+    decided_at: Option<String>,
+    moderation_note: Option<String>,
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("OEN backend fatal: {error}");
@@ -308,17 +385,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env();
     let conn = Connection::open(&config.db_path)?;
     init_db(&conn)?;
-    let base_numbers = load_base_numbers(&config.base_entities_path)?;
+    fs::create_dir_all(&config.uploads_dir)?;
+    let (base_articles, base_numbers) = load_base_articles(&config.base_entities_path)?;
     let allowed_classes = load_classes(&config.site_path)?;
     let state = State {
         config,
         conn,
         base_numbers,
+        base_articles,
         allowed_classes,
     };
 
     regenerate_public_articles(&state.conn, &state.config.public_articles_path)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
+    regenerate_base_overrides(
+        &state.conn,
+        &state.base_articles,
+        &state.config.base_overrides_path,
+    )
+    .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
 
     let address = format!("{}:{}", state.config.host, state.config.port);
     let server = Server::http(&address)
@@ -373,16 +458,55 @@ fn init_db(conn: &Connection) -> rusqlite::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_articles_author ON articles(author_id, updated_at);
         CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status, submitted_at);
         CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+        CREATE TABLE IF NOT EXISTS base_overrides (
+            target_id TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS edit_proposals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_id TEXT NOT NULL,
+            author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            content TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected')),
+            created_at TEXT NOT NULL,
+            decided_at TEXT,
+            moderation_note TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_id TEXT NOT NULL,
+            author_id INTEGER,
+            author_name TEXT NOT NULL,
+            content TEXT NOT NULL,
+            source TEXT NOT NULL CHECK (source IN ('create', 'edit', 'base')),
+            edit_proposal_id INTEGER,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_edits_author ON edit_proposals(author_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_edits_status ON edit_proposals(status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_revisions_target ON revisions(target_id, id);
         "#,
     )
 }
 
-fn load_base_numbers(path: &Path) -> Result<HashSet<u32>, Box<dyn std::error::Error>> {
+fn load_base_articles(
+    path: &Path,
+) -> Result<(HashMap<String, Value>, HashSet<u32>), Box<dyn std::error::Error>> {
     let raw = fs::read(path)?;
     let value: Value = serde_json::from_slice(&raw)?;
     let mut numbers = HashSet::new();
+    let mut articles = HashMap::new();
     if let Some(items) = value.as_array() {
         for item in items {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                articles.insert(id.to_ascii_lowercase(), item.clone());
+            }
             if let Some(index) = item.get("index").and_then(Value::as_str) {
                 if let Some(number) = index
                     .strip_prefix("OEN-")
@@ -393,7 +517,7 @@ fn load_base_numbers(path: &Path) -> Result<HashSet<u32>, Box<dyn std::error::Er
             }
         }
     }
-    Ok(numbers)
+    Ok((articles, numbers))
 }
 
 fn load_classes(path: &Path) -> Result<HashSet<String>, Box<dyn std::error::Error>> {
@@ -480,7 +604,12 @@ fn handle_request(mut request: Request, state: &State) {
     let needs_body = is_api && matches!(method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE");
     let mut body = Vec::new();
     if needs_body {
-        match read_body(&mut request) {
+        let limit = if path == "/api/uploads" {
+            MAX_IMAGE_BYTES
+        } else {
+            MAX_BODY_BYTES
+        };
+        match read_body(&mut request, limit) {
             Ok(value) => body = value,
             Err((status, message)) => {
                 let _ = request.respond(json_error(status, &message));
@@ -501,7 +630,12 @@ fn handle_request(mut request: Request, state: &State) {
             }
         }
     } else if state.config.serve_static && (method == "GET" || method == "HEAD") {
-        serve_static(&state.config.static_root, &path)
+        let static_response = if let Some(relative) = path.strip_prefix("/uploads/") {
+            serve_static(&state.config.uploads_dir, relative)
+        } else {
+            serve_static(&state.config.static_root, &path)
+        };
+        static_response
             .unwrap_or_else(|| json_error(404, "Файл не найден."))
     } else {
         json_error(404, "Не найдено.")
@@ -530,14 +664,14 @@ fn header_value<'a>(headers: &'a Headers, name: &str) -> Option<&'a str> {
     headers.get(name).map(String::as_str)
 }
 
-fn read_body(request: &mut Request) -> Result<Vec<u8>, (u16, String)> {
+fn read_body(request: &mut Request, limit: usize) -> Result<Vec<u8>, (u16, String)> {
     let mut body = Vec::new();
     request
         .as_reader()
-        .take((MAX_BODY_BYTES + 1) as u64)
+        .take((limit + 1) as u64)
         .read_to_end(&mut body)
         .map_err(|_| (400, "Не удалось прочитать тело запроса.".to_string()))?;
-    if body.len() > MAX_BODY_BYTES {
+    if body.len() > limit {
         return fail(413, "Слишком большой запрос.");
     }
     Ok(body)
@@ -582,6 +716,15 @@ fn route_api(
     if method == "GET" && path == "/api/articles/mine" {
         return handle_my_articles(state, headers);
     }
+    if method == "POST" && path == "/api/uploads" {
+        return handle_upload(state, headers, body);
+    }
+    if method == "POST" && path == "/api/edits" {
+        return handle_create_edit(state, headers, body);
+    }
+    if method == "GET" && path == "/api/edits/mine" {
+        return handle_my_edits(state, headers);
+    }
     if method == "POST" && path == "/api/articles" {
         return handle_create_article(state, headers, body);
     }
@@ -609,6 +752,29 @@ fn route_api(
     }
     if method == "GET" && path == "/api/admin/submissions" {
         return handle_admin_submissions(state, headers);
+    }
+    if method == "GET" && path == "/api/admin/edits" {
+        return handle_admin_edits(state, headers);
+    }
+    if let Some(rest) = path.strip_prefix("/api/admin/edits/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() == 2 && method == "POST" {
+            let id = match parse_id(parts[0]) {
+                Some(value) => value,
+                None => return fail(400, "Некорректный номер правки."),
+            };
+            if parts[1] == "approve" {
+                return handle_approve_edit(state, headers, id);
+            }
+            if parts[1] == "reject" {
+                return handle_reject_edit(state, headers, body, id);
+            }
+        }
+    }
+    if let Some(target) = path.strip_prefix("/api/public/revisions/") {
+        if method == "GET" && !target.is_empty() && !target.contains('/') {
+            return handle_public_revisions(state, target, headers);
+        }
     }
     if let Some(rest) = path.strip_prefix("/api/admin/articles/") {
         let parts: Vec<&str> = rest.split('/').collect();
@@ -661,6 +827,7 @@ fn serve_static(root: &Path, request_path: &str) -> Option<HttpResponse> {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
@@ -1077,6 +1244,77 @@ fn parse_article(content: &str) -> Result<ArticleContent, (u16, String)> {
         .map_err(|_| (500, "Повреждены данные досье.".to_string()))
 }
 
+fn normalize_target_id(raw: &str) -> Option<String> {
+    let id = raw.trim().to_ascii_lowercase();
+    let number = id.strip_prefix("oen-")?.parse::<u32>().ok()?;
+    if number == 0 {
+        return None;
+    }
+    Some(id)
+}
+
+fn target_number_from_id(target_id: &str) -> Option<i64> {
+    target_id
+        .strip_prefix("oen-")
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|number| *number >= 11)
+}
+
+fn get_published_article_by_number(
+    conn: &Connection,
+    number: i64,
+) -> rusqlite::Result<Option<ArticleRecord>> {
+    conn.query_row(
+        "SELECT id, author_id, status, title, data, requested_number, number,
+                moderation_note, created_at, updated_at, submitted_at, published_at, rejected_at
+         FROM articles WHERE number = ?1 AND status = 'published'",
+        params![number],
+        map_article_row,
+    )
+    .optional()
+}
+
+fn base_current_content(
+    state: &State,
+    target_id: &str,
+) -> Result<Option<ArticleContent>, (u16, String)> {
+    let Some(base) = state.base_articles.get(target_id) else {
+        return Ok(None);
+    };
+    let overridden: Option<String> = state
+        .conn
+        .query_row(
+            "SELECT content FROM base_overrides WHERE target_id = ?1",
+            params![target_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(internal)?;
+    if let Some(raw) = overridden {
+        return Ok(Some(parse_article(&raw)?));
+    }
+    serde_json::from_value::<ArticleContent>(base.clone())
+        .map(Some)
+        .map_err(|_| (500, "Повреждены базовые данные досье.".to_string()))
+}
+
+fn current_published_content(
+    state: &State,
+    target_id: &str,
+) -> Result<Option<ArticleContent>, (u16, String)> {
+    if state.base_articles.contains_key(target_id) {
+        return base_current_content(state, target_id);
+    }
+    let Some(number) = target_number_from_id(target_id) else {
+        return Ok(None);
+    };
+    let record = get_published_article_by_number(&state.conn, number).map_err(internal)?;
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    Ok(Some(parse_article(&record.data)?))
+}
+
 fn normalize_content(
     content: ArticleContent,
     strict: bool,
@@ -1133,6 +1371,7 @@ fn normalize_content(
         containment: Vec::new(),
         incidents: Vec::new(),
         addenda: Vec::new(),
+        attachments: Vec::new(),
     };
 
     if result.class_key.is_empty() {
@@ -1292,7 +1531,87 @@ fn normalize_content(
         }
     }
 
+    if content.attachments.len() > 10 {
+        return fail(400, "К одному досье можно прикрепить не больше 10 фотографий.");
+    }
+    for attachment in content.attachments {
+        let kind = attachment.kind.trim();
+        let kind = if kind.is_empty() { "photo" } else { kind };
+        if kind != "photo" {
+            return fail(400, "Поддерживаются только фотоиллюстрации.");
+        }
+        let src = attachment.src.trim().to_string();
+        if src.is_empty() {
+            return fail(400, "Не указан файл фотографии.");
+        }
+        if !is_safe_attachment_src(&src) {
+            return fail(400, "Недопустимый адрес фотографии.");
+        }
+        let caption = attachment.caption.trim().to_string();
+        if caption.chars().count() > 400 {
+            return fail(400, "Подпись к фотографии слишком длинная.");
+        }
+        if strict && caption.is_empty() {
+            return fail(400, "Добавьте подпись к каждой фотографии.");
+        }
+        let mut alt = attachment.alt.trim().to_string();
+        if alt.is_empty() {
+            alt = caption.clone();
+        }
+        if alt.chars().count() > 500 {
+            return fail(400, "Альтернативный текст фотографии слишком длинный.");
+        }
+        let credit = {
+            let value = attachment.credit.trim();
+            if value.is_empty() {
+                format!("Фото: {username}")
+            } else {
+                value.to_string()
+            }
+        };
+        if credit.chars().count() > 300 {
+            return fail(400, "Подпись источника фотографии слишком длинная.");
+        }
+        if !(1..=4).contains(&attachment.access) {
+            return fail(400, "Допуск фотографии должен быть от 1 до 4.");
+        }
+        result.attachments.push(Attachment {
+            kind: "photo".to_string(),
+            src,
+            alt,
+            caption,
+            credit,
+            access: attachment.access,
+            available: attachment.available,
+        });
+    }
+
     Ok(result)
+}
+
+fn is_safe_attachment_src(src: &str) -> bool {
+    if !(src.starts_with("/uploads/") || src.starts_with("/assets/")) {
+        return false;
+    }
+    if src.contains("..") || src.contains('\\') || src.contains('"') || src.contains('\'') {
+        return false;
+    }
+    src.chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '_' | '-' | '.'))
+}
+
+fn validate_attachment_files(
+    content: &ArticleContent,
+    uploads_dir: &Path,
+) -> Result<(), (u16, String)> {
+    for attachment in &content.attachments {
+        if let Some(name) = attachment.src.strip_prefix("/uploads/") {
+            if name.contains('/') || !uploads_dir.join(name).is_file() {
+                return fail(400, "Один из файлов фотографий не найден. Загрузите его заново.");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn requested_number_to_store(
@@ -1419,6 +1738,77 @@ fn list_published_articles(conn: &Connection) -> rusqlite::Result<Vec<ArticleRec
     rows.collect()
 }
 
+fn map_edit_row(row: &Row<'_>) -> rusqlite::Result<EditRecord> {
+    Ok(EditRecord {
+        id: row.get(0)?,
+        target_id: row.get(1)?,
+        author_id: row.get(2)?,
+        content: row.get(3)?,
+        status: row.get(4)?,
+        created_at: row.get(5)?,
+        decided_at: row.get(6)?,
+        moderation_note: row.get(7)?,
+    })
+}
+
+fn get_edit(conn: &Connection, id: i64) -> rusqlite::Result<Option<EditRecord>> {
+    conn.query_row(
+        "SELECT id, target_id, author_id, content, status, created_at, decided_at,
+                moderation_note
+         FROM edit_proposals WHERE id = ?1",
+        params![id],
+        map_edit_row,
+    )
+    .optional()
+}
+
+fn list_pending_edits(conn: &Connection) -> rusqlite::Result<Vec<EditRecord>> {
+    let mut statement = conn.prepare(
+        "SELECT id, target_id, author_id, content, status, created_at, decided_at,
+                moderation_note
+         FROM edit_proposals WHERE status = 'pending' ORDER BY created_at ASC, id ASC",
+    )?;
+    let rows = statement.query_map([], map_edit_row)?;
+    rows.collect()
+}
+
+fn list_user_edits(conn: &Connection, author_id: i64) -> rusqlite::Result<Vec<EditRecord>> {
+    let mut statement = conn.prepare(
+        "SELECT id, target_id, author_id, content, status, created_at, decided_at,
+                moderation_note
+         FROM edit_proposals WHERE author_id = ?1 ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = statement.query_map(params![author_id], map_edit_row)?;
+    rows.collect()
+}
+
+fn insert_revision(
+    conn: &Connection,
+    target_id: &str,
+    author_id: Option<i64>,
+    author_name: &str,
+    content: &str,
+    source: &str,
+    edit_proposal_id: Option<i64>,
+    created_at: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO revisions
+            (target_id, author_id, author_name, content, source, edit_proposal_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            target_id,
+            author_id,
+            author_name,
+            content,
+            source,
+            edit_proposal_id,
+            created_at
+        ],
+    )?;
+    Ok(())
+}
+
 fn regenerate_public_articles(conn: &Connection, path: &Path) -> Result<(), String> {
     let records = list_published_articles(conn).map_err(|error| error.to_string())?;
     let mut public_articles = Vec::new();
@@ -1436,11 +1826,50 @@ fn regenerate_public_articles(conn: &Connection, path: &Path) -> Result<(), Stri
             featured: false,
             author,
             content,
-            attachments: Vec::new(),
             related: Vec::new(),
         });
     }
-    let body = serde_json::to_vec_pretty(&public_articles).map_err(|error| error.to_string())?;
+    write_json_atomic(path, &public_articles)
+}
+
+fn regenerate_base_overrides(
+    conn: &Connection,
+    base_articles: &HashMap<String, Value>,
+    path: &Path,
+) -> Result<(), String> {
+    let mut statement = conn
+        .prepare("SELECT target_id, content FROM base_overrides ORDER BY target_id")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|error| error.to_string())?;
+    let mut overrides = Vec::new();
+    for row in rows {
+        let (target_id, raw) = row.map_err(|error| error.to_string())?;
+        let Some(base) = base_articles.get(&target_id) else {
+            continue;
+        };
+        let Ok(content) = serde_json::from_str::<ArticleContent>(&raw) else {
+            continue;
+        };
+        let content_value = serde_json::to_value(&content).map_err(|error| error.to_string())?;
+        let mut object = base.clone();
+        if let (Some(target), Some(source)) =
+            (object.as_object_mut(), content_value.as_object())
+        {
+            for (key, value) in source {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+        overrides.push(object);
+    }
+    write_json_atomic(path, &overrides)
+}
+
+fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let body = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -1473,6 +1902,7 @@ fn save_article(
         &state.allowed_classes,
         &user.username,
     )?;
+    validate_attachment_files(&content, &state.config.uploads_dir)?;
     let exclude_id = existing.map(|record| record.id);
     let requested = requested_number_to_store(
         payload.requested_number,
@@ -1591,6 +2021,7 @@ fn handle_submit_article(state: &State, headers: &Headers, id: i64) -> ApiResult
         &state.allowed_classes,
         &user.username,
     )?;
+    validate_attachment_files(&normalized, &state.config.uploads_dir)?;
     let requested = if let Some(number) = record.requested_number {
         requested_number_to_store(Some(number as u32), &state.conn, &state.base_numbers, Some(id))?
     } else {
@@ -1682,6 +2113,22 @@ fn handle_approve_article(
             params![number, now, id],
         )
         .map_err(internal)?;
+    let author_name = username_by_id(&state.conn, record.author_id).map_err(internal)?;
+    state
+        .conn
+        .execute(
+            "INSERT INTO revisions
+                (target_id, author_id, author_name, content, source, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'create', ?5)",
+            params![
+                format_public_id(number),
+                record.author_id,
+                author_name,
+                record.data,
+                now
+            ],
+        )
+        .map_err(internal)?;
     regenerate_public_articles(&state.conn, &state.config.public_articles_path)
         .map_err(|error| (500, error))?;
     Ok(json_response(
@@ -1730,5 +2177,344 @@ fn handle_admin_rebuild(state: &State, headers: &Headers) -> ApiResult {
     require_admin(&state.conn, headers)?;
     regenerate_public_articles(&state.conn, &state.config.public_articles_path)
         .map_err(|error| (500, error))?;
+    regenerate_base_overrides(
+        &state.conn,
+        &state.base_articles,
+        &state.config.base_overrides_path,
+    )
+    .map_err(|error| (500, error))?;
     Ok(json_response(200, &json!({ "ok": true }), Vec::new()))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Фотографии, вики-правки и ревизии                                          */
+/* -------------------------------------------------------------------------- */
+
+fn handle_upload(state: &State, headers: &Headers, body: &[u8]) -> ApiResult {
+    require_user(&state.conn, headers)?;
+    if body.is_empty() {
+        return fail(400, "Пустой файл фотографии.");
+    }
+    if body.len() > MAX_IMAGE_BYTES {
+        return fail(413, "Фотография больше 8 МБ.");
+    }
+    let content_type = header_value(headers, "content-type")
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let (extension, mime) = match content_type.as_str() {
+        "image/jpeg" => ("jpg", "image/jpeg"),
+        "image/png" => ("png", "image/png"),
+        "image/webp" => ("webp", "image/webp"),
+        _ => return fail(415, "Можно загрузить только JPG, PNG или WebP."),
+    };
+    let valid_signature = match extension {
+        "jpg" => body.len() >= 3 && body[0] == 0xFF && body[1] == 0xD8 && body[2] == 0xFF,
+        "png" => {
+            body.len() >= 8
+                && body[..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        }
+        "webp" => {
+            body.len() >= 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP"
+        }
+        _ => false,
+    };
+    if !valid_signature {
+        return fail(400, "Файл не похож на изображение.");
+    }
+    fs::create_dir_all(&state.config.uploads_dir).map_err(internal)?;
+    let mut random = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut random);
+    let filename = format!("{}.{}", hex::encode(random), extension);
+    let path = state.config.uploads_dir.join(&filename);
+    use std::io::Write;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o644)
+        .open(&path)
+        .map_err(internal)?;
+    file.write_all(body).map_err(internal)?;
+    file.sync_all().map_err(internal)?;
+    Ok(json_response(
+        201,
+        &json!({
+            "upload": {
+                "url": format!("/uploads/{filename}"),
+                "mime": mime,
+                "size": body.len()
+            }
+        }),
+        Vec::new(),
+    ))
+}
+
+fn handle_create_edit(state: &State, headers: &Headers, body: &[u8]) -> ApiResult {
+    let user = require_user(&state.conn, headers)?;
+    let payload: EditPayload = parse_json(body)?;
+    let target_id = match normalize_target_id(&payload.target_id) {
+        Some(value) => value,
+        None => return fail(400, "Некорректный идентификатор досье."),
+    };
+    let current = match current_published_content(state, &target_id)? {
+        Some(value) => value,
+        None => return fail(404, "Опубликованное досье не найдено."),
+    };
+    let content = normalize_content(
+        payload.content,
+        true,
+        &state.allowed_classes,
+        &user.username,
+    )?;
+    validate_attachment_files(&content, &state.config.uploads_dir)?;
+    let current_value = serde_json::to_value(&current).map_err(internal)?;
+    let proposed_value = serde_json::to_value(&content).map_err(internal)?;
+    if current_value == proposed_value {
+        return fail(400, "Вы не изменили досье.");
+    }
+    let pending: i64 = state
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM edit_proposals
+             WHERE target_id = ?1 AND author_id = ?2 AND status = 'pending'",
+            params![target_id, user.id],
+            |row| row.get(0),
+        )
+        .map_err(internal)?;
+    if pending > 0 {
+        return fail(409, "У вас уже есть предложенная правка этого досье на модерации.");
+    }
+    let data = serde_json::to_string(&content).map_err(internal)?;
+    let now = now_iso();
+    state
+        .conn
+        .execute(
+            "INSERT INTO edit_proposals (target_id, author_id, content, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![target_id, user.id, data, now],
+        )
+        .map_err(internal)?;
+    let id = state.conn.last_insert_rowid();
+    Ok(json_response(
+        201,
+        &json!({
+            "edit": {
+                "id": id,
+                "targetId": target_id,
+                "status": "pending",
+                "createdAt": now
+            }
+        }),
+        Vec::new(),
+    ))
+}
+
+fn handle_my_edits(state: &State, headers: &Headers) -> ApiResult {
+    let user = require_user(&state.conn, headers)?;
+    let edits = list_user_edits(&state.conn, user.id).map_err(internal)?;
+    let mut items = Vec::new();
+    for edit in edits {
+        let proposed = parse_article(&edit.content)?;
+        items.push(json!({
+            "id": edit.id,
+            "targetId": edit.target_id,
+            "title": proposed.title,
+            "status": edit.status,
+            "createdAt": edit.created_at,
+            "decidedAt": edit.decided_at,
+            "moderationNote": edit.moderation_note
+        }));
+    }
+    Ok(json_response(200, &json!({ "edits": items }), Vec::new()))
+}
+
+fn handle_admin_edits(state: &State, headers: &Headers) -> ApiResult {
+    require_admin(&state.conn, headers)?;
+    let edits = list_pending_edits(&state.conn).map_err(internal)?;
+    let mut items = Vec::new();
+    for edit in edits {
+        let proposed = parse_article(&edit.content)?;
+        let current = current_published_content(state, &edit.target_id)?;
+        let Some(current) = current else {
+            continue;
+        };
+        let author = username_by_id(&state.conn, edit.author_id).map_err(internal)?;
+        items.push(json!({
+            "id": edit.id,
+            "targetId": edit.target_id,
+            "targetTitle": current.title,
+            "author": author,
+            "createdAt": edit.created_at,
+            "content": proposed,
+            "currentContent": current
+        }));
+    }
+    Ok(json_response(200, &json!({ "edits": items }), Vec::new()))
+}
+
+fn handle_approve_edit(state: &State, headers: &Headers, id: i64) -> ApiResult {
+    require_admin(&state.conn, headers)?;
+    let edit = get_edit(&state.conn, id).map_err(internal)?;
+    let Some(edit) = edit else {
+        return fail(404, "Правка не найдена.");
+    };
+    if edit.status != "pending" {
+        return fail(409, "Правка уже обработана.");
+    }
+    let content = parse_article(&edit.content)?;
+    let now = now_iso();
+    if state.base_articles.contains_key(&edit.target_id) {
+        state
+            .conn
+            .execute(
+                "INSERT INTO base_overrides (target_id, content, updated_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(target_id) DO UPDATE SET
+                    content = excluded.content, updated_at = excluded.updated_at",
+                params![edit.target_id, edit.content, now],
+            )
+            .map_err(internal)?;
+    } else {
+        let Some(number) = target_number_from_id(&edit.target_id) else {
+            return fail(404, "Досье не найдено.");
+        };
+        let Some(record) = get_published_article_by_number(&state.conn, number).map_err(internal)?
+        else {
+            return fail(404, "Опубликованное досье не найдено.");
+        };
+        let title = if content.title.is_empty() {
+            "Без названия".to_string()
+        } else {
+            content.title.clone()
+        };
+        let data = serde_json::to_string(&content).map_err(internal)?;
+        state
+            .conn
+            .execute(
+                "UPDATE articles SET title = ?1, data = ?2, updated_at = ?3 WHERE id = ?4",
+                params![title, data, now, record.id],
+            )
+            .map_err(internal)?;
+    }
+    let author_name = username_by_id(&state.conn, edit.author_id).map_err(internal)?;
+    insert_revision(
+        &state.conn,
+        &edit.target_id,
+        Some(edit.author_id),
+        &author_name,
+        &edit.content,
+        "edit",
+        Some(edit.id),
+        &now,
+    )
+    .map_err(internal)?;
+    state
+        .conn
+        .execute(
+            "UPDATE edit_proposals SET status = 'approved', decided_at = ?1 WHERE id = ?2",
+            params![now, edit.id],
+        )
+        .map_err(internal)?;
+    regenerate_public_articles(&state.conn, &state.config.public_articles_path)
+        .map_err(|error| (500, error))?;
+    regenerate_base_overrides(
+        &state.conn,
+        &state.base_articles,
+        &state.config.base_overrides_path,
+    )
+    .map_err(|error| (500, error))?;
+    Ok(json_response(
+        200,
+        &json!({
+            "ok": true,
+            "targetId": edit.target_id,
+            "index": edit.target_id.to_uppercase()
+        }),
+        Vec::new(),
+    ))
+}
+
+fn handle_reject_edit(
+    state: &State,
+    headers: &Headers,
+    body: &[u8],
+    id: i64,
+) -> ApiResult {
+    require_admin(&state.conn, headers)?;
+    let edit = get_edit(&state.conn, id).map_err(internal)?;
+    let Some(edit) = edit else {
+        return fail(404, "Правка не найдена.");
+    };
+    if edit.status != "pending" {
+        return fail(409, "Правка уже обработана.");
+    }
+    let payload: RejectPayload = parse_json(body)?;
+    let reason = payload.reason.trim();
+    if reason.chars().count() < 3 {
+        return fail(400, "Укажите причину отклонения.");
+    }
+    if reason.chars().count() > 1000 {
+        return fail(400, "Причина отклонения слишком длинная.");
+    }
+    let now = now_iso();
+    state
+        .conn
+        .execute(
+            "UPDATE edit_proposals
+             SET status = 'rejected', moderation_note = ?1, decided_at = ?2
+             WHERE id = ?3",
+            params![reason, now, edit.id],
+        )
+        .map_err(internal)?;
+    Ok(json_response(200, &json!({ "ok": true }), Vec::new()))
+}
+
+fn handle_public_revisions(state: &State, target_raw: &str, _headers: &Headers) -> ApiResult {
+    let target_id = match normalize_target_id(target_raw) {
+        Some(value) => value,
+        None => return fail(400, "Некорректный идентификатор досье."),
+    };
+    let current = current_published_content(state, &target_id)?;
+    let mut statement = state
+        .conn
+        .prepare(
+            "SELECT id, author_name, content, source, created_at
+             FROM revisions WHERE target_id = ?1 ORDER BY id ASC",
+        )
+        .map_err(internal)?;
+    let rows = statement
+        .query_map(params![target_id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(internal)?;
+    let mut revisions = Vec::new();
+    for row in rows {
+        let (id, author, raw, source, created_at) = row.map_err(internal)?;
+        let content = parse_article(&raw)?;
+        revisions.push(json!({
+            "id": id,
+            "author": author,
+            "createdAt": created_at,
+            "source": source,
+            "content": content
+        }));
+    }
+    if current.is_none() && revisions.is_empty() {
+        return fail(404, "Досье не найдено.");
+    }
+    Ok(json_response(
+        200,
+        &json!({ "targetId": target_id, "revisions": revisions }),
+        Vec::new(),
+    ))
 }

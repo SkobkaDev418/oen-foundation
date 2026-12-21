@@ -56,6 +56,40 @@ export async function api(path, options = {}) {
   return data;
 }
 
+export async function uploadImage(file) {
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": file.type || "application/octet-stream",
+    "X-OEN-Request": "1",
+  };
+  let response;
+  try {
+    response = await fetch(`${API_BASE}/uploads`, {
+      method: "POST",
+      headers,
+      body: file,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("Сервер недоступен. Попробуйте позже.", 0);
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      data?.error || `Не удалось загрузить файл (${response.status}).`,
+      response.status,
+      data
+    );
+  }
+  return data.upload;
+}
+
 export function formatDate(value, withTime = false) {
   if (!value) return "—";
   const date = new Date(value);
@@ -72,6 +106,6 @@ export function formatDate(value, withTime = false) {
 
 export function safeNextPath(value) {
   if (!value) return null;
-  if (!/^(write|moderation)\.html(?:\?.*)?$/.test(value)) return null;
+  if (!/^(write|edit|moderation)\.html(?:\?.*)?$/.test(value)) return null;
   return value;
 }

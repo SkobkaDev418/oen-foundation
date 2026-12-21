@@ -292,6 +292,10 @@ function renderCase(entity, site) {
       <p class="case-hero__summary">${escapeHtml(entity.summary)}</p>
       ${renderTagList(entity.tags)}
       ${entity.author ? `<p class="case-hero__author">Автор досье: <strong>${escapeHtml(entity.author)}</strong></p>` : ""}
+      <div class="case-hero__actions">
+        <a class="btn btn--small btn--ghost" href="edit.html?id=${escapeAttr(entity.id)}">Предложить правку</a>
+        <a class="btn btn--small btn--ghost" href="history.html?id=${escapeAttr(entity.id)}">История правок</a>
+      </div>
     </section>`;
 
   const meta = `

@@ -77,7 +77,11 @@ function renderHeader() {
   const entities = getListedEntities();
   const page = document.body.dataset.page || "home";
   const activeId =
-    page === "entity" ? "catalog" : page === "write" || page === "moderation" ? "account" : page;
+    page === "entity" || page === "history"
+      ? "catalog"
+      : page === "write" || page === "edit" || page === "moderation"
+        ? "account"
+        : page;
   const level = getClearance();
   const levelInfo = getAccessLevel(level);
 

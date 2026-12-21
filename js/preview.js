@@ -47,6 +47,37 @@ function renderAddendum(addendum) {
     </article>`;
 }
 
+function renderAttachment(attachment, index, fallbackIndex) {
+  const src = attachment.src || "";
+  const available = attachment.available !== false;
+  const alt = attachment.alt || attachment.caption || `Фотоматериал ${fallbackIndex}`;
+  const media =
+    available && src
+      ? `<a class="evidence__link" href="${escapeAttr(src)}" target="_blank" rel="noopener" aria-label="Открыть фотоматериал в полном размере">
+           <img class="evidence__image" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy">
+         </a>`
+      : `<div class="evidence__placeholder" role="img" aria-label="Фотоматериал ещё не прикреплён">
+           <span>Материал не прикреплён</span>
+           <small>Место зарезервировано под фотоматериал</small>
+         </div>`;
+  return `
+    <figure class="evidence">
+      <div class="evidence__bar">
+        <span>Фотофиксация · ${escapeHtml(fallbackIndex)}</span>
+        ${renderAccessBadge(Number(attachment.access) || 1)}
+      </div>
+      <div class="evidence__media">${media}</div>
+      ${
+        available && (attachment.caption || attachment.credit)
+          ? `<figcaption class="evidence__caption">
+               ${attachment.caption ? `<span>${escapeHtml(attachment.caption)}</span>` : ""}
+               ${attachment.credit ? `<small>${escapeHtml(attachment.credit)}</small>` : ""}
+             </figcaption>`
+          : ""
+      }
+    </figure>`;
+}
+
 export function renderArticlePreview(entity) {
   const site = getSite();
   const cls = getClass(entity.classKey);
@@ -63,6 +94,7 @@ export function renderArticlePreview(entity) {
   const addenda = (entity.addenda || []).filter(
     (addendum) => addendum.title || (addendum.text || []).some(Boolean)
   );
+  const attachments = Array.isArray(entity.attachments) ? entity.attachments : [];
 
   const descriptionMarkup = description.length
     ? description
@@ -79,6 +111,15 @@ export function renderArticlePreview(entity) {
     : '<p class="preview-empty">Условия содержания пока не заполнены.</p>';
 
   let section = 1;
+  const attachmentsSection = attachments.length
+    ? `
+      <section class="dossier__section">
+        <h2 class="dossier__heading">Фотоматериалы</h2>
+        <div class="evidence-list">${attachments
+          .map((attachment, index) => renderAttachment(attachment, index, index + 1))
+          .join("")}</div>
+      </section>`
+    : "";
   const descriptionSection = `
     <section class="dossier__section">
       <h2 class="dossier__heading"><span class="dossier__num">${String(section++).padStart(2, "0")}</span>Описание</h2>
@@ -126,9 +167,10 @@ export function renderArticlePreview(entity) {
         ${renderMeta("Статус", entity.status)}
         ${renderMeta("Обнаружен", entity.discovered)}
         ${renderMeta("Место", entity.location)}
-        ${renderMeta("Куратор", entity.curator)}
-        ${renderMeta("Легенда прикрытия", entity.coverStory)}
+      ${renderMeta("Куратор", entity.curator)}
+      ${renderMeta("Легенда прикрытия", entity.coverStory)}
       </dl>
+      ${attachmentsSection}
       ${descriptionSection}
       ${containmentSection}
       ${incidentsSection}

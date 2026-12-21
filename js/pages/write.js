@@ -1,5 +1,5 @@
-import { api } from "../api.js";
-import { getSite, sortClasses, escapeHtml, escapeAttr } from "../core.js";
+import { api, uploadImage } from "../api.js";
+import { getSite, getEntities, sortClasses, escapeHtml, escapeAttr } from "../core.js";
 import { renderArticlePreview } from "../preview.js";
 
 let root = null;
@@ -7,8 +7,12 @@ let siteData = null;
 let currentUser = null;
 let article = null;
 let currentId = null;
+let proposalMode = false;
+let proposalTargetId = null;
+let uploadBusy = false;
 let dirty = false;
 let previewTimer = 0;
+const MAX_ATTACHMENTS = 10;
 
 function setMessage(message, tone = "error") {
   const element = root?.querySelector("#editor-message");
@@ -99,6 +103,39 @@ function addendumRowMarkup(addendum = {}) {
     </article>`;
 }
 
+function attachmentRowMarkup(attachment = {}) {
+  const src = attachment.src || "";
+  const caption = attachment.caption || "";
+  const alt = attachment.alt || "";
+  const credit = attachment.credit || "";
+  const access = attachment.access || 2;
+  const available = attachment.available !== false;
+  return `
+    <article class="editor-attachment" data-src="${escapeAttr(src)}" data-available="${available ? "true" : "false"}">
+      <div class="editor-repeater-head">
+        <strong>Фотоматериал</strong>
+        <button class="text-link" type="button" data-remove-attachment>Удалить</button>
+      </div>
+      <div class="editor-attachment__body">
+        <div class="editor-attachment__preview">
+          ${src ? `<img src="${escapeAttr(src)}" alt="${escapeAttr(alt || caption)}" loading="lazy">` : '<span>Файл не загружен</span>'}
+        </div>
+        <div class="editor-attachment__fields">
+          <div class="ui-field">
+            <label class="ui-label">Подпись к фото</label>
+            <textarea class="ui-textarea" data-field="caption" rows="2" placeholder="Что видно на снимке">${escapeHtml(caption)}</textarea>
+          </div>
+          <div class="ui-field">
+            <label class="ui-label">Допуск</label>
+            <select class="ui-select" data-field="access">${optionsForAccess(access)}</select>
+          </div>
+          <input type="hidden" data-field="alt" value="${escapeAttr(alt)}">
+          <input type="hidden" data-field="credit" value="${escapeAttr(credit)}">
+        </div>
+      </div>
+    </article>`;
+}
+
 function listFromText(value, splitByBlankLine = false) {
   return String(value || "")
     .split(splitByBlankLine ? /\n\s*\n/ : /\n/)
@@ -131,6 +168,21 @@ function collectAddenda() {
   });
 }
 
+function collectAttachments() {
+  return [...root.querySelectorAll(".editor-attachment")].map((card) => {
+    const field = (name) => card.querySelector(`[data-field="${name}"]`)?.value.trim() || "";
+    return {
+      type: "photo",
+      src: card.dataset.src || "",
+      alt: field("alt"),
+      caption: field("caption"),
+      credit: field("credit"),
+      access: Number(card.querySelector('[data-field="access"]')?.value || 2),
+      available: card.dataset.available !== "false",
+    };
+  });
+}
+
 function collectData() {
   const form = root.querySelector("#editor-form");
   if (!form) return {};
@@ -155,13 +207,14 @@ function collectData() {
     containment: listFromText(form.elements.containment?.value || "", false),
     incidents: collectIncidents(),
     addenda: collectAddenda(),
+    attachments: collectAttachments(),
     requestedNumber: Number.isFinite(requestedNumber) ? requestedNumber : null,
   };
 }
 
 function previewEntity() {
   const data = collectData();
-  const index = article?.number
+  const index = article?.number || proposalMode
     ? article.index
     : data.requestedNumber
       ? `OEN-${String(data.requestedNumber).padStart(3, "0")}`
@@ -169,7 +222,7 @@ function previewEntity() {
   return {
     ...data,
     index,
-    author: currentUser?.username || "",
+    author: proposalMode ? article?.author || "" : currentUser?.username || "",
     listed: true,
   };
 }
@@ -193,6 +246,9 @@ function renderEditorPage() {
     article?.status === "rejected" && article.moderationNote
       ? `<div class="editor-note editor-note--rejected"><strong>Досье отклонено.</strong> ${escapeHtml(article.moderationNote)} Исправьте текст и отправьте снова.</div>`
       : "";
+  const proposalNote = proposalMode
+    ? `<div class="editor-note"><strong>Предложенная правка.</strong> Она не изменит опубликованную версию, пока модератор не одобрит изменения.</div>`
+    : "";
   const title = content.title || "";
   const summary = content.summary || "";
   const status = content.status || "Активен";
@@ -204,16 +260,18 @@ function renderEditorPage() {
   const description = (content.description || []).join("\n\n");
   const containment = (content.containment || []).join("\n");
   const requestedNumber = article?.requestedNumber || "";
+  const passportGridClass = proposalMode ? "ui-grid ui-grid--two" : "ui-grid ui-grid--three";
 
   root.innerHTML = `
     ${rejectedNote}
+    ${proposalNote}
     <div class="editor-layout">
       <div class="editor-main">
         <form id="editor-form" class="editor-form" novalidate>
           <section class="editor-card">
             <header class="editor-card__head">
               <p class="section-kicker">01 / Паспорт</p>
-              <h2>${isEditing ? "Редактирование досье" : "Новое досье"}</h2>
+              <h2>${proposalMode ? `Правка досье ${escapeHtml(article.index)}` : isEditing ? "Редактирование досье" : "Новое досье"}</h2>
               <p>Метаданные, которые попадут в шапку и боковую панель.</p>
             </header>
             <div class="ui-field">
@@ -224,7 +282,7 @@ function renderEditorPage() {
               <label class="ui-label" for="article-summary">Краткое описание</label>
               <textarea class="ui-textarea" id="article-summary" name="summary" rows="3" placeholder="Одно-два предложения для карточки в реестре.">${escapeHtml(summary)}</textarea>
             </div>
-            <div class="ui-grid ui-grid--three">
+            <div class="${passportGridClass}">
               <div class="ui-field">
                 <label class="ui-label" for="article-class">Класс угрозы</label>
                 <select class="ui-select" id="article-class" name="classKey">${optionsForClasses(content.classKey || "shift")}</select>
@@ -233,11 +291,15 @@ function renderEditorPage() {
                 <label class="ui-label" for="article-access">Допуск</label>
                 <select class="ui-select" id="article-access" name="access">${optionsForAccess(content.access || 1)}</select>
               </div>
-              <div class="ui-field">
-                <label class="ui-label" for="article-requested-number">Желаемый номер</label>
-                <input class="ui-input" id="article-requested-number" name="requestedNumber" type="number" min="11" max="9999" value="${escapeAttr(requestedNumber)}" placeholder="авто">
-                <span class="ui-hint">Необязательно: номер присвоит модератор.</span>
-              </div>
+              ${
+                proposalMode
+                  ? ""
+                  : `<div class="ui-field">
+                       <label class="ui-label" for="article-requested-number">Желаемый номер</label>
+                       <input class="ui-input" id="article-requested-number" name="requestedNumber" type="number" min="11" max="9999" value="${escapeAttr(requestedNumber)}" placeholder="авто">
+                       <span class="ui-hint">Необязательно: номер присвоит модератор.</span>
+                     </div>`
+              }
             </div>
             <div class="ui-grid ui-grid--two">
               <div class="ui-field">
@@ -317,11 +379,33 @@ function renderEditorPage() {
             <button class="btn btn--ghost btn--small" id="add-addendum" type="button">Добавить дополнение</button>
           </section>
 
+          <section class="editor-card">
+            <header class="editor-card__head">
+              <p class="section-kicker">06 / Фотоматериалы</p>
+              <h2>Фотографии</h2>
+              <p>Можно добавить несколько снимков. Подпись обязательна у каждой фотографии.</p>
+            </header>
+            <div id="attachments-list" class="editor-repeater-list">
+              ${(content.attachments || []).map(attachmentRowMarkup).join("")}
+            </div>
+            <div class="editor-upload">
+              <label class="btn btn--ghost btn--small" for="attachment-files">Добавить фото</label>
+              <input class="editor-upload__input" id="attachment-files" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+              <span class="ui-hint">JPG, PNG или WebP, до 8 МБ за файл. Подписи можно изменить после загрузки.</span>
+            </div>
+          </section>
+
           <p class="form-message" id="editor-message" role="status" hidden></p>
           <div class="editor-actions">
-            <a class="btn btn--ghost" href="account.html">В кабинет</a>
-            <button class="btn btn--primary" id="save-draft" type="submit">Сохранить черновик</button>
-            <button class="btn btn--ghost" id="submit-moderation" type="button">Отправить на модерацию</button>
+            ${
+              proposalMode
+                ? `<a class="btn btn--ghost" href="entity.html?id=${escapeAttr(article.id)}">К досье</a>
+                   <a class="btn btn--ghost" href="history.html?id=${escapeAttr(article.id)}">История</a>
+                   <button class="btn btn--primary" id="save-draft" type="submit">Отправить правку</button>`
+                : `<a class="btn btn--ghost" href="account.html">В кабинет</a>
+                   <button class="btn btn--primary" id="save-draft" type="submit">Сохранить черновик</button>
+                   <button class="btn btn--ghost" id="submit-moderation" type="button">Отправить на модерацию</button>`
+            }
           </div>
         </form>
       </div>
@@ -340,6 +424,8 @@ function setSaving(saving) {
   root.querySelectorAll("#save-draft, #submit-moderation").forEach((button) => {
     button.disabled = saving;
   });
+  const fileInput = root.querySelector("#attachment-files");
+  if (fileInput) fileInput.disabled = saving || uploadBusy;
 }
 
 async function persist(submit) {
@@ -349,6 +435,19 @@ async function persist(submit) {
   setMessage("");
   setSaving(true);
   try {
+    if (proposalMode) {
+      delete data.requestedNumber;
+      await api("/edits", {
+        method: "POST",
+        body: { targetId: proposalTargetId, ...data },
+      });
+      dirty = false;
+      setMessage("Правка отправлена на модерацию. После одобрения она появится в истории досье.", "success");
+      window.setTimeout(() => {
+        window.location.href = "account.html";
+      }, 700);
+      return;
+    }
     const response = currentId
       ? await api(`/articles/${currentId}`, { method: "PUT", body: data })
       : await api("/articles", { method: "POST", body: data });
@@ -404,6 +503,65 @@ function bindEvents() {
       target.closest(".editor-addendum")?.remove();
       schedulePreview();
     }
+    if (target.closest("[data-remove-attachment]")) {
+      target.closest(".editor-attachment")?.remove();
+      schedulePreview();
+    }
+  });
+
+  const fileInput = root.querySelector("#attachment-files");
+  fileInput?.addEventListener("change", async () => {
+    const files = [...fileInput.files];
+    if (!files.length || uploadBusy) return;
+    uploadBusy = true;
+    fileInput.disabled = true;
+    try {
+      let added = 0;
+      for (const file of files) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+          setMessage("Можно загрузить только JPG, PNG или WebP.");
+          continue;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+          setMessage("Фотография больше 8 МБ. Уменьшите файл и попробуйте снова.");
+          continue;
+        }
+        const currentCount = root.querySelectorAll(".editor-attachment").length;
+        if (currentCount >= MAX_ATTACHMENTS) {
+          setMessage(`К досье можно прикрепить не больше ${MAX_ATTACHMENTS} фотографий.`);
+          break;
+        }
+        try {
+          setMessage("Загружаем фотографию…", "success");
+          const upload = await uploadImage(file);
+          root.querySelector("#attachments-list")?.insertAdjacentHTML(
+            "beforeend",
+            attachmentRowMarkup({
+              src: upload.url,
+              caption: "",
+              alt: "",
+              credit: `Фото: ${currentUser.username}`,
+              access: Number(root.querySelector("#article-access")?.value || 2),
+              available: true,
+            })
+          );
+          added += 1;
+          schedulePreview();
+        } catch (error) {
+          setMessage(error.message || "Не удалось загрузить фотографию.");
+        }
+      }
+      if (added) {
+        setMessage("Фото загружены. Добавьте подписи к снимкам.", "success");
+        const lastCaption = [...root.querySelectorAll(".editor-attachment")].at(-1)?.querySelector('[data-field="caption"]');
+        lastCaption?.focus();
+      }
+    } finally {
+      uploadBusy = false;
+      fileInput.value = "";
+      fileInput.disabled = false;
+      updatePreview();
+    }
   });
 
   window.addEventListener("keydown", (event) => {
@@ -435,15 +593,63 @@ export async function init() {
   root = document.getElementById("editor-root");
   if (!root) return;
   siteData = getSite();
+  const isEditPage = document.body.dataset.page === "edit";
   try {
     const me = await api("/auth/me");
     if (!me.user) {
-      window.location.replace(`account.html?next=${encodeURIComponent(`write.html${window.location.search}`)}`);
+      const currentPage = isEditPage ? "edit.html" : "write.html";
+      window.location.replace(
+        `account.html?next=${encodeURIComponent(`${currentPage}${window.location.search}`)}`
+      );
       return;
     }
     currentUser = me.user;
-    const idParam = new URLSearchParams(window.location.search).get("id");
-    if (idParam) {
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get("id");
+    if (isEditPage) {
+      const targetId = (idParam || "").trim().toLowerCase();
+      if (!targetId) {
+        renderUnavailable("Не указано досье для правки.");
+        return;
+      }
+      const target = getEntities().find(
+        (entity) =>
+          String(entity.id || "").toLowerCase() === targetId ||
+          String(entity.index || "").toLowerCase() === targetId
+      );
+      if (!target) {
+        renderUnavailable("Опубликованное досье не найдено. Возможно, оно ещё не опубликовано.");
+        return;
+      }
+      proposalMode = true;
+      proposalTargetId = target.id;
+      article = {
+        id: target.id,
+        index: target.index,
+        number: Number(String(target.index || "").replace(/^OEN-/, "")) || null,
+        status: "published",
+        author: target.author || "",
+        content: {
+          title: target.title || "",
+          summary: target.summary || "",
+          classKey: target.classKey || "shift",
+          access: Number(target.access || 1),
+          tags: target.tags || [],
+          status: target.status || "Активен",
+          discovered: target.discovered || "",
+          location: target.location || "",
+          curator: target.curator || "",
+          coverStory: target.coverStory || "",
+          description: target.description || [],
+          containment: target.containment || [],
+          incidents: target.incidents || [],
+          addenda: target.addenda || [],
+          attachments: target.attachments || [],
+        },
+      };
+      currentId = null;
+      document.title = `Правка ${target.index || target.id} — OEN Foundation`;
+    } else if (idParam) {
       const data = await api(`/articles/${encodeURIComponent(idParam)}`);
       article = data.article;
       currentId = article.id;

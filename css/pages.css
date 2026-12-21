@@ -216,6 +216,13 @@
   font-weight: 400;
 }
 
+.case-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+}
+
 .case-meta {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

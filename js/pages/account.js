@@ -8,6 +8,18 @@ const STATUS_LABELS = {
   published: "Опубликовано",
 };
 
+const EDIT_STATUS_LABELS = {
+  pending: "На модерации",
+  approved: "Одобрено",
+  rejected: "Отклонено",
+};
+
+const EDIT_STATUS_TONES = {
+  pending: "submitted",
+  approved: "published",
+  rejected: "rejected",
+};
+
 let root = null;
 
 function setMessage(element, message, tone = "error") {
@@ -55,7 +67,7 @@ function renderSetup(status, next) {
         </div>
         <div class="ui-field">
           <label class="ui-label" for="setup-username">Имя администратора</label>
-          <input class="ui-input" id="setup-username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="24">
+          <input class="ui-input" id="setup-username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="24" value="Skobka">
         </div>
         <div class="ui-grid ui-grid--two">
           <div class="ui-field">
@@ -228,14 +240,54 @@ function articleRowMarkup(article) {
     </article>`;
 }
 
+function editRowMarkup(edit) {
+  const status = edit.status;
+  const label = EDIT_STATUS_LABELS[status] || status;
+  const tone = EDIT_STATUS_TONES[status] || "draft";
+  const targetId = String(edit.targetId || "").toLowerCase();
+  const title = escapeHtml(edit.title || "Без названия");
+  const noTarget = status === "pending" ? 'Ожидает решения модератора' : "";
+  const note =
+    status === "rejected" && edit.moderationNote
+      ? `<p class="dossier-row__note"><strong>Комментарий модератора:</strong> ${escapeHtml(edit.moderationNote)}</p>`
+      : "";
+  const actions =
+    status === "approved"
+      ? `<a class="text-link" href="history.html?id=${encodeURIComponent(targetId)}">Открыть историю <span aria-hidden="true">→</span></a>`
+      : status === "rejected"
+        ? `<a class="text-link" href="edit.html?id=${encodeURIComponent(targetId)}">Исправить и предложить снова</a>`
+        : `<span class="community-muted">${escapeHtml(noTarget)}</span>`;
+  return `
+    <article class="dossier-row">
+      <div class="dossier-row__head">
+        <span class="status-pill status-pill--${tone}">${escapeHtml(label)}</span>
+        <span class="dossier-row__number">${escapeHtml(targetId.toUpperCase())}</span>
+      </div>
+      <h3 class="dossier-row__title">${title}</h3>
+      <p class="dossier-row__meta">Отправлено ${escapeHtml(formatDate(edit.createdAt, true))}${
+        edit.decidedAt ? ` · решение ${escapeHtml(formatDate(edit.decidedAt, true))}` : ""
+      }</p>
+      ${note}
+      <div class="dossier-row__actions">${actions}</div>
+    </article>`;
+}
+
 async function renderDashboard(user) {
   let articles = [];
   let loadError = "";
+  let edits = [];
+  let editsError = "";
   try {
     const data = await api("/articles/mine");
     articles = data.articles || [];
   } catch (error) {
     loadError = error.message;
+  }
+  try {
+    const data = await api("/edits/mine");
+    edits = data.edits || [];
+  } catch (error) {
+    editsError = error.message;
   }
 
   const isAdmin = user.role === "admin";
@@ -263,6 +315,20 @@ async function renderDashboard(user) {
                   : '<div class="empty-state empty-state--inline"><span class="empty-state__mark" aria-hidden="true">+</span><h3>Пока ни одной статьи</h3><p>Начните с черновика: опишите объект, условия содержания и при желании добавьте инциденты.</p><a class="btn btn--primary" href="write.html">Создать досье</a></div>'
               }</div>`
         }
+        <div class="dashboard-edits">
+          <div class="dashboard-edits__head">
+            <p class="section-kicker">Вики-правки</p>
+            <h3>Мои предложенные правки</h3>
+            <p class="community-fineprint">Изменения чужих досье попадают в модерацию и не меняют статью до одобрения.</p>
+          </div>
+          ${
+            editsError
+              ? `<p class="form-message form-message--error">${escapeHtml(editsError)}</p>`
+              : edits.length
+                ? `<div class="dossier-list">${edits.map(editRowMarkup).join("")}</div>`
+                : '<p class="notice notice--inline">Вы ещё не предлагали правок. Откройте любое досье и нажмите «Предложить правку».</p>'
+          }
+        </div>
       </section>
 
       <section class="community-panel">

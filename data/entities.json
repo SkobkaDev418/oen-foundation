@@ -71,7 +71,8 @@
       "oen-004"
     ],
     "featured": false,
-    "listed": true
+    "listed": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-002",
@@ -146,7 +147,8 @@
       "oen-003"
     ],
     "featured": false,
-    "listed": true
+    "listed": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-003",
@@ -215,7 +217,8 @@
       "oen-004"
     ],
     "featured": false,
-    "listed": true
+    "listed": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-004",
@@ -290,7 +293,8 @@
       "oen-003"
     ],
     "featured": false,
-    "listed": true
+    "listed": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-005",
@@ -377,7 +381,8 @@
     "related": [
       "oen-006"
     ],
-    "featured": false
+    "featured": false,
+    "author": "Skobka"
   },
   {
     "id": "oen-006",
@@ -451,7 +456,8 @@
       }
     ],
     "related": [],
-    "featured": false
+    "featured": false,
+    "author": "Skobka"
   },
   {
     "id": "oen-007",
@@ -522,7 +528,8 @@
       }
     ],
     "related": [],
-    "featured": true
+    "featured": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-008",
@@ -593,7 +600,8 @@
       }
     ],
     "related": [],
-    "featured": true
+    "featured": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-009",
@@ -676,7 +684,8 @@
       }
     ],
     "related": [],
-    "featured": true
+    "featured": true,
+    "author": "Skobka"
   },
   {
     "id": "oen-010",
@@ -842,6 +851,7 @@
       }
     ],
     "related": [],
-    "featured": true
+    "featured": true,
+    "author": "Skobka"
   }
 ]

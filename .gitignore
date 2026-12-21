@@ -3,6 +3,7 @@ node_modules/
 .ssh/
 .cargo/
 server/target/
+data/uploads/
 .DS_Store
 *.log
 .env

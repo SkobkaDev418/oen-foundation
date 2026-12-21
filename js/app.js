@@ -91,6 +91,16 @@ async function boot() {
         await module.init();
         break;
       }
+      case "edit": {
+        const module = await import("./pages/write.js");
+        await module.init();
+        break;
+      }
+      case "history": {
+        const module = await import("./pages/history.js");
+        await module.init();
+        break;
+      }
       case "moderation": {
         const module = await import("./pages/moderation.js");
         await module.init();

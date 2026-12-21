@@ -39,13 +39,17 @@ export async function loadEntities() {
   if (!state.entitiesPromise) {
     state.entitiesPromise = Promise.all([
       fetchJson("data/entities.json"),
+      fetchJson("data/base-overrides.json").catch(() => []),
       fetchJson("data/user-articles.json").catch(() => []),
-    ]).then(([base, extra]) => {
-      const baseEntities = Array.isArray(base) ? base : [];
-      const userEntities = Array.isArray(extra) ? extra : [];
-      state.entities = [...baseEntities, ...userEntities].sort(
-        (a, b) => entityOrder(a) - entityOrder(b)
-      );
+    ]).then(([base, overrides, extra]) => {
+      const map = new Map();
+      for (const list of [base, overrides, extra]) {
+        if (!Array.isArray(list)) continue;
+        for (const entity of list) {
+          if (entity?.id) map.set(entity.id, entity);
+        }
+      }
+      state.entities = [...map.values()].sort((a, b) => entityOrder(a) - entityOrder(b));
       return state.entities;
     });
   }
