@@ -75,6 +75,16 @@ export function getListedEntities() {
   return getEntities().filter((entity) => entity.listed !== false);
 }
 
+export function getRandomListedEntity(excludeId = "") {
+  const listed = getListedEntities();
+  const pool =
+    excludeId && listed.length > 1
+      ? listed.filter((entity) => entity.id !== excludeId)
+      : listed;
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 /* -------------------------------------------------------------------------- */
 /* Допуск и тема                                                              */
 /* -------------------------------------------------------------------------- */
@@ -236,6 +246,21 @@ export function relatedEntities(entity) {
   return getEntities().filter((item) => ids.has(item.id));
 }
 
+export function similarEntities(entity, limit = 3) {
+  const tags = new Set((entity.tags || []).map((tag) => normalizeSearch(tag)));
+  return getListedEntities()
+    .filter((item) => item.id !== entity.id)
+    .map((item) => {
+      const sharedTags = (item.tags || []).filter((tag) => tags.has(normalizeSearch(tag))).length;
+      const sameClass = item.classKey === entity.classKey ? 1 : 0;
+      return { item, score: sharedTags * 2 + sameClass };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || entityOrder(a.item) - entityOrder(b.item))
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Утилиты                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -296,4 +321,33 @@ export function normalizeSearch(value) {
     .toLowerCase()
     .replace(/ё/g, "е")
     .trim();
+}
+
+export function searchListedEntities(query, limit = 8) {
+  const normalized = normalizeSearch(query);
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+
+  return sortEntitiesByIndex(getListedEntities())
+    .filter((entity) => {
+      const cls = getClass(entity.classKey);
+      const haystack = normalizeSearch(
+        [
+          entity.index,
+          entity.title,
+          entity.summary,
+          entity.location,
+          entity.status,
+          entity.coverStory,
+          ...(entity.tags || []),
+          ...(entity.description || []),
+          cls.name,
+          cls.nameEn,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+      return tokens.every((token) => haystack.includes(token));
+    })
+    .slice(0, limit);
 }

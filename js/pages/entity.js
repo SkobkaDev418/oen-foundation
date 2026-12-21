@@ -1,10 +1,14 @@
 import {
   getSite,
   getEntities,
+  getListedEntities,
   getClearance,
   getAccessLevel,
   getClass,
   sortClasses,
+  sortEntitiesByIndex,
+  entityOrder,
+  similarEntities,
   relatedEntities,
   escapeHtml,
   escapeAttr,
@@ -213,7 +217,9 @@ function renderAside(entity, site) {
   const current = getAccessLevel(clearance);
   const required = getAccessLevel(entity.access);
   const cls = getClass(entity.classKey);
-  const related = relatedEntities(entity);
+  const explicitRelated = relatedEntities(entity);
+  const related = explicitRelated.length ? explicitRelated : similarEntities(entity, 3);
+  const relatedTitle = explicitRelated.length ? "Связанные объекты" : "Похожие объекты";
 
   const scale = sortClasses(site.classes)
     .map((item) => {
@@ -227,8 +233,8 @@ function renderAside(entity, site) {
 
   const relatedMarkup = related.length
     ? `
-      <section class="side-panel" aria-label="Связанные объекты">
-        <h2 class="side-panel__kicker">Связанные объекты</h2>
+      <section class="side-panel" aria-label="${escapeAttr(relatedTitle)}">
+        <h2 class="side-panel__kicker">${escapeHtml(relatedTitle)}</h2>
         <div class="related-list">
           ${related
             .map(
@@ -278,6 +284,7 @@ function renderCase(entity, site) {
           ${renderClassBadge(entity)}
           ${renderAccessBadge(entity.access)}
           <span class="badge">${escapeHtml(entity.status)}</span>
+          <button class="btn btn--small btn--ghost case-share" type="button" data-share-entity>Поделиться</button>
         </div>
       </div>
       <p class="case-hero__index">${escapeHtml(entity.index)}</p>
@@ -313,8 +320,68 @@ function renderCase(entity, site) {
     caseHero +
     meta +
     renderRedactionBanner(gap) +
-    `<div class="case-layout">${dossier}${renderAside(entity, site)}</div>`
+    `<div class="case-layout">${dossier}${renderAside(entity, site)}</div>` +
+    renderPager(entity)
   );
+}
+
+function renderPager(entity) {
+  const listed = sortEntitiesByIndex(getListedEntities());
+  if (!listed.length) return "";
+
+  const position = listed.findIndex((item) => item.id === entity.id);
+  const order = entityOrder(entity);
+  let previous;
+  let next;
+  if (position >= 0) {
+    previous = listed[(position - 1 + listed.length) % listed.length];
+    next = listed[(position + 1) % listed.length];
+  } else {
+    previous = [...listed].reverse().find((item) => entityOrder(item) < order) || listed[listed.length - 1];
+    next = listed.find((item) => entityOrder(item) > order) || listed[0];
+  }
+
+  const link = (item, direction) => `
+    <a class="case-pager__item case-pager__item--${direction}" href="entity.html?id=${encodeURIComponent(item.id)}">
+      <span class="case-pager__hint">${direction === "prev" ? "← Предыдущее досье" : "Следующее досье →"}</span>
+      <span class="case-pager__title">${escapeHtml(item.index)} · ${escapeHtml(item.title)}</span>
+    </a>`;
+
+  return `
+    <nav class="case-pager" aria-label="Навигация по реестру">
+      ${link(previous, "prev")}
+      <button class="btn btn--ghost case-pager__random" type="button" data-random-entity>Случайная статья</button>
+      ${link(next, "next")}
+    </nav>`;
+}
+
+function setupShare(root, entity) {
+  const button = root.querySelector("[data-share-entity]");
+  if (!button) return;
+  const label = button.textContent;
+  let resetTimer = 0;
+  button.addEventListener("click", async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${entity.index} «${entity.title}» — OEN Foundation`,
+          text: entity.summary,
+          url,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      button.textContent = "Ссылка скопирована";
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        button.textContent = label;
+      }, 2400);
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      window.prompt("Скопируйте ссылку на досье:", url);
+    }
+  });
 }
 
 export async function init() {
@@ -334,6 +401,18 @@ export async function init() {
     return;
   }
 
-  document.title = `${entity.index} «${entity.title}» — OEN Foundation`;
+  const shareTitle = `${entity.index} «${entity.title}» — OEN Foundation`;
+  const shareDescription = `${entity.index} «${entity.title}»: ${entity.summary}`;
+  document.title = shareTitle;
+  const setMeta = (selector, value) => {
+    const element = document.querySelector(selector);
+    if (element) element.setAttribute("content", value);
+  };
+  setMeta('meta[name="description"]', shareDescription);
+  setMeta('meta[property="og:title"]', shareTitle);
+  setMeta('meta[property="og:description"]', shareDescription);
+  setMeta('meta[name="twitter:title"]', shareTitle);
+  setMeta('meta[name="twitter:description"]', shareDescription);
   root.innerHTML = renderCase(entity, site);
+  setupShare(root, entity);
 }

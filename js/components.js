@@ -34,7 +34,7 @@ export function lockIcon(size = 22) {
 
 export function renderTagList(tags) {
   return `<ul class="tag-list">${(tags || [])
-    .map((tag) => `<li>${escapeHtml(tag)}</li>`)
+    .map((tag) => `<li><a href="catalog.html?q=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a></li>`)
     .join("")}</ul>`;
 }
 
