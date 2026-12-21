@@ -81,6 +81,21 @@ async function boot() {
         module.init();
         break;
       }
+      case "account": {
+        const module = await import("./pages/account.js");
+        await module.init();
+        break;
+      }
+      case "write": {
+        const module = await import("./pages/write.js");
+        await module.init();
+        break;
+      }
+      case "moderation": {
+        const module = await import("./pages/moderation.js");
+        await module.init();
+        break;
+      }
       default:
         break;
     }

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кабинет — OEN Foundation</title>
+  <meta name="description" content="Вход, регистрация и личный кабинет автора OEN Foundation: черновики, отправка досье на модерацию и настройки аккаунта.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OEN Foundation">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Кабинет — OEN Foundation">
+  <meta property="og:description" content="Вход, регистрация и личный кабинет автора OEN Foundation.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Кабинет — OEN Foundation">
+  <meta name="twitter:description" content="Вход, регистрация и личный кабинет автора OEN Foundation.">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#11110f">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/russo-one-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/pt-sans-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <link rel="stylesheet" href="css/community.css">
+  <script>try{var t=localStorage.getItem('oen-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body data-page="account">
+  <div id="site-header"></div>
+  <main id="main" class="page page--account">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Хлебные крошки">
+          <a href="index.html">Главная</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Кабинет</span>
+        </nav>
+        <p class="section-kicker">Персональный терминал</p>
+        <h1>Кабинет</h1>
+        <p class="page-hero__lead">Вход и регистрация авторов, ваши досье, статус модерации и настройки аккаунта.</p>
+      </div>
+    </section>
+    <section class="community-section">
+      <div class="container">
+        <div id="account-root" class="community-root" aria-live="polite">
+          <p class="notice">Загрузка кабинета…</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="site-footer"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

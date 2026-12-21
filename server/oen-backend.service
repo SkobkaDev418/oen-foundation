@@ -1,0 +1,20 @@
+[Unit]
+Description=OEN Foundation author backend
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/oen-backend
+EnvironmentFile=/etc/oen-backend.env
+ExecStart=/opt/oen-backend/oen-backend
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/oen
+
+[Install]
+WantedBy=multi-user.target

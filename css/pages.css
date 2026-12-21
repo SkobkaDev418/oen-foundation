@@ -202,6 +202,20 @@
   color: var(--red-bright);
 }
 
+.case-hero__author {
+  margin-top: 0.9rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.case-hero__author strong {
+  color: var(--text-soft);
+  font-weight: 400;
+}
+
 .case-meta {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -330,6 +344,15 @@
 .dossier__prose .dossier__lead {
   color: var(--ink);
   font-size: 1.05rem;
+}
+
+.dossier__empty {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .evidence-list {

@@ -207,7 +207,7 @@ function renderSections(entity, clearance) {
     </section>
     <section class="dossier__section">
       <h2 class="dossier__heading"><span class="dossier__num">03</span>Протоколы инцидентов</h2>
-      ${incidents}
+      ${incidents || '<p class="dossier__empty">Инциденты не приложены.</p>'}
     </section>
     ${renderAddenda(entity, clearanceValue)}`;
 }
@@ -291,6 +291,7 @@ function renderCase(entity, site) {
       <h1 class="case-hero__title">${escapeHtml(entity.title)}</h1>
       <p class="case-hero__summary">${escapeHtml(entity.summary)}</p>
       ${renderTagList(entity.tags)}
+      ${entity.author ? `<p class="case-hero__author">Автор досье: <strong>${escapeHtml(entity.author)}</strong></p>` : ""}
     </section>`;
 
   const meta = `

@@ -1,6 +1,8 @@
 node_modules/
 .test/
 .ssh/
+.cargo/
+server/target/
 .DS_Store
 *.log
 .env

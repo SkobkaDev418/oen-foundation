@@ -25,6 +25,7 @@ const NAV_ITEMS = [
   { id: "catalog", href: "catalog.html", label: "Реестр" },
   { id: "about", href: "about.html", label: "Устав" },
   { id: "secret", href: "secret.html", label: "Секретный архив" },
+  { id: "account", href: "account.html", label: "Кабинет" },
 ];
 
 const SUN_ICON = `
@@ -75,7 +76,8 @@ function renderHeader() {
   const site = getSite();
   const entities = getListedEntities();
   const page = document.body.dataset.page || "home";
-  const activeId = page === "entity" ? "catalog" : page;
+  const activeId =
+    page === "entity" ? "catalog" : page === "write" || page === "moderation" ? "account" : page;
   const level = getClearance();
   const levelInfo = getAccessLevel(level);
 

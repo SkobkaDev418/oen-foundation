@@ -37,8 +37,15 @@ export async function loadSite() {
 export async function loadEntities() {
   if (state.entities) return state.entities;
   if (!state.entitiesPromise) {
-    state.entitiesPromise = fetchJson("data/entities.json").then((data) => {
-      state.entities = Array.isArray(data) ? data : [];
+    state.entitiesPromise = Promise.all([
+      fetchJson("data/entities.json"),
+      fetchJson("data/user-articles.json").catch(() => []),
+    ]).then(([base, extra]) => {
+      const baseEntities = Array.isArray(base) ? base : [];
+      const userEntities = Array.isArray(extra) ? extra : [];
+      state.entities = [...baseEntities, ...userEntities].sort(
+        (a, b) => entityOrder(a) - entityOrder(b)
+      );
       return state.entities;
     });
   }

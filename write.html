@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Редактор досье — OEN Foundation</title>
+  <meta name="description" content="Редактор SCP-подобных досье OEN Foundation: текст, условия содержания, инциденты, дополнения и предпросмотр перед модерацией.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OEN Foundation">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Редактор досье — OEN Foundation">
+  <meta property="og:description" content="Создание досье OEN Foundation с предпросмотром и отправкой на модерацию.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Редактор досье — OEN Foundation">
+  <meta name="twitter:description" content="Создание досье OEN Foundation с предпросмотром и отправкой на модерацию.">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#11110f">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/russo-one-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/pt-sans-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <link rel="stylesheet" href="css/community.css">
+  <script>try{var t=localStorage.getItem('oen-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body data-page="write">
+  <div id="site-header"></div>
+  <main id="main" class="page page--write">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Хлебные крошки">
+          <a href="index.html">Главная</a>
+          <span aria-hidden="true">/</span>
+          <a href="account.html">Кабинет</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Редактор</span>
+        </nav>
+        <p class="section-kicker">Движок досье</p>
+        <h1>Редактор досье</h1>
+        <p class="page-hero__lead">Соберите досье, сохраните черновик и отправьте его на модерацию. Номер OEN присваивается после одобрения; желаемый номер можно указать заранее.</p>
+      </div>
+    </section>
+    <section class="community-section">
+      <div class="container">
+        <div id="editor-root" class="community-root" aria-live="polite">
+          <p class="notice">Загрузка редактора…</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="site-footer"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
