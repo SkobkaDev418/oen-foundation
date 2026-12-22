@@ -329,11 +329,11 @@ export async function init() {
   );
 
   if (!entity) {
-    document.title = "Объект не найден — OAK Foundation";
+    document.title = "Объект не найден — OEN Foundation";
     root.innerHTML = renderNotFound();
     return;
   }
 
-  document.title = `${entity.index} «${entity.title}» — OAK Foundation`;
+  document.title = `${entity.index} «${entity.title}» — OEN Foundation`;
   root.innerHTML = renderCase(entity, site);
 }

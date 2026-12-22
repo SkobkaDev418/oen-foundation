@@ -1,12 +1,12 @@
 {
-  "name": "oak-foundation-archive",
-  "version": "1.0.0",
+  "name": "oen-foundation-archive",
+  "version": "2.0.0",
   "private": true,
-  "description": "OAK Foundation — закрытый архив аномалий в духе SCP Foundation: объекты, досье, цензура по уровню допуска и «Архив 0».",
-  "homepage": "https://oak.cloudpub.ru/",
+  "description": "OEN Foundation — закрытый архив аномалий в духе SCP Foundation: объекты, досье, цензура по уровню допуска и «Архив 0».",
+  "homepage": "https://oen.cloudpub.ru/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SkobkaDev418/oak-foundation.git"
+    "url": "git+https://github.com/SkobkaDev418/oen-foundation.git"
   },
   "type": "module",
   "scripts": {

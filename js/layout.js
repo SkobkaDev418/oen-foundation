@@ -1,5 +1,5 @@
 /**
- * OAK Foundation — оболочка внутреннего терминала:
+ * OEN Foundation — оболочка внутреннего терминала:
  * шапка, подвал, тема, мобильное меню и диалог допуска.
  */
 
@@ -61,7 +61,7 @@ function renderHeader() {
       <a class="skip-link" href="#main">Перейти к содержимому</a>
       <div class="topline">
         <div class="container topline__inner">
-          <span class="topline__live"><span class="live-dot" aria-hidden="true"></span>Закрытый терминал OAK</span>
+          <span class="topline__live"><span class="live-dot" aria-hidden="true"></span>Закрытый терминал OEN</span>
           <span class="topline__item">Объектов в реестре: ${entities.length}</span>
           <span class="topline__item">Контуров замкнуто: ${escapeHtml(site.stats.sealedContours)}</span>
           <span class="topline__item">Объяснений: ${escapeHtml(site.stats.explanations)}</span>
@@ -70,10 +70,10 @@ function renderHeader() {
       </div>
       <div class="header-bar">
         <div class="container header-bar__inner">
-          <a class="brand" href="index.html" aria-label="OAK Foundation — на главную">
-            <span class="brand__mark" aria-hidden="true"><span>OAK</span></span>
+          <a class="brand" href="index.html" aria-label="OEN Foundation — на главную">
+            <span class="brand__mark" aria-hidden="true"><span>OEN</span></span>
             <span class="brand__text">
-              <span class="brand__name">OAK Foundation</span>
+              <span class="brand__name">OEN Foundation</span>
               <span class="brand__sub">Observe. Archive. Keep.</span>
             </span>
           </a>
@@ -111,9 +111,9 @@ function renderFooter() {
       <div class="container footer__grid">
         <div class="footer__brand-col">
           <div class="footer__brand">
-            <span class="brand__mark" aria-hidden="true"><span>OAK</span></span>
+            <span class="brand__mark" aria-hidden="true"><span>OEN</span></span>
             <span class="brand__text">
-              <span class="brand__name">OAK Foundation</span>
+              <span class="brand__name">OEN Foundation</span>
               <span class="brand__sub">Observe. Archive. Keep.</span>
             </span>
           </div>

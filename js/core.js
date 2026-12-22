@@ -1,10 +1,10 @@
 /**
- * OAK Foundation — общее ядро.
+ * OEN Foundation — общее ядро.
  * Здесь только данные, доступы и небольшие утилиты; никакой вёрстки.
  */
 
-const CLEARANCE_KEY = "oak-clearance";
-const THEME_KEY = "oak-theme";
+const CLEARANCE_KEY = "oen-clearance";
+const THEME_KEY = "oen-theme";
 
 const state = {
   site: null,
@@ -116,33 +116,53 @@ export function setTheme(theme) {
   writeStorage(THEME_KEY, theme === "light" ? "light" : "dark");
 }
 
-const HOMOGLYPHS = {
+const CYRILLIC_TO_LATIN = {
   А: "A",
-  В: "B",
+  Б: "B",
+  В: "V",
+  Г: "G",
+  Д: "D",
   Е: "E",
   Ё: "E",
+  Ж: "ZH",
+  З: "Z",
+  И: "I",
+  Й: "I",
   К: "K",
+  Л: "L",
   М: "M",
-  Н: "H",
+  Н: "N",
   О: "O",
-  Р: "P",
-  С: "C",
+  П: "P",
+  Р: "R",
+  С: "S",
   Т: "T",
   У: "U",
-  Х: "X",
+  Ф: "F",
+  Х: "KH",
+  Ц: "TS",
+  Ч: "CH",
+  Ш: "SH",
+  Щ: "SHCH",
+  Ъ: "",
+  Ы: "Y",
+  Ь: "",
+  Э: "E",
+  Ю: "YU",
+  Я: "YA",
 };
 
 /**
- * Приводит код к единому виду: верхний регистр, латинские двойники
- * кириллических букв, без пробелов и разделителей.
- * Так «OAK-2», «oak 2» и «оак-2» дают один и тот же код.
+ * Приводит код к единому виду: верхний регистр, транслитерация кириллицы,
+ * без пробелов и разделителей.
+ * Так «OEN-2», «oen 2» и «оэн-2» дают один и тот же код.
  */
 export function normalizeCode(value) {
   return String(value ?? "")
     .trim()
     .toUpperCase()
     .split("")
-    .map((char) => HOMOGLYPHS[char] ?? char)
+    .map((char) => CYRILLIC_TO_LATIN[char] ?? char)
     .join("")
     .replace(/[\s\-_—–./\\]+/g, "");
 }

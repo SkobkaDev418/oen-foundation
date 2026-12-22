@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Проверка данных архива OAK Foundation.
+ * Проверка данных архива OEN Foundation.
  * Запуск: npm run validate  (или: node scripts/validate-data.mjs)
  * Зависимостей нет — используется только Node.js.
  */
@@ -120,7 +120,7 @@ if (!Array.isArray(entities) || entities.length === 0) {
     entityIds.add(item.id);
     if (entityIndices.has(item.index)) fail(path, `повторяющийся индекс «${item.index}»`);
     entityIndices.add(item.index);
-    if (!/^OAK-\d{3,}$/.test(item.index || '')) fail(path, 'index должен иметь вид OAK-001');
+    if (!/^OEN-\d{3,}$/.test(item.index || '')) fail(path, 'index должен иметь вид OEN-001');
     if (!classKeys.has(item.classKey)) fail(path, `неизвестный класс «${item.classKey}»`);
     if (!isAccess(item.access)) fail(path, 'access должен быть целым числом от 1 до 4');
     if (!Array.isArray(item.tags) || item.tags.length === 0) fail(path, 'tags должен быть непустым массивом');

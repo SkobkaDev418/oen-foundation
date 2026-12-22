@@ -1,5 +1,5 @@
 /* ==========================================================================
-   OAK Foundation — Observe. Archive. Keep.
+   OEN Foundation — Observe. Archive. Keep.
    Основные стили. Тёмная «ночная смена» по умолчанию, светлая — «рабочий день».
    ========================================================================== */
 
@@ -1694,7 +1694,7 @@ select {
   -webkit-text-stroke: 1px var(--line);
   transform: translateY(-45%);
   pointer-events: none;
-  content: "OAK";
+  content: "OEN";
 }
 
 .quote-band__inner {

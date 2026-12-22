@@ -1,5 +1,5 @@
 /**
- * OAK Foundation — цензура по уровню допуска.
+ * OEN Foundation — цензура по уровню допуска.
  *
  * Чем больше разница между требуемым допуском документа и текущим,
  * тем большая доля слов заменяется блоками █. Служебные слова,
@@ -17,7 +17,8 @@ const REDACTION_RATES = [0, 0.24, 0.36, 0.46];
 const PRESERVE = new Set(
   [
     // Бренд и ключевые сущности Фонда
-    "oak",
+    "oen",
+    "оэн",
     "foundation",
     "фонд",
     "фонда",
@@ -215,7 +216,7 @@ function isEligible(word) {
   const lower = word.toLowerCase().replace(/ё/g, "е");
   if (lower.length <= 3) return false;
   if (PRESERVE.has(lower)) return false;
-  // Аббревиатуры и обозначения вроде OAK, Фонд, ЗАКРЫТО не трогаем.
+  // Аббревиатуры и обозначения вроде OEN, Фонд, ЗАКРЫТО не трогаем.
   if (word === word.toUpperCase() && word.length <= 8) return false;
   return true;
 }
@@ -230,7 +231,7 @@ function countWords(text) {
  * @param {string} seed — стабильный ключ поля, чтобы цензура не менялась при перезагрузке
  * @returns {{html: string, redacted: number, total: number, percent: number}}
  */
-export function redactText(text, gap, seed = "oak") {
+export function redactText(text, gap, seed = "oen") {
   const raw = String(text ?? "");
   const gapLevel = Math.max(0, Math.min(3, Number(gap) || 0));
 
